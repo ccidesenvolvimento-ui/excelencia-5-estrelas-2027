@@ -138,7 +138,15 @@ export async function proxy(request: NextRequest) {
     somenteRemocao = false
   ) {
     for (const cookie of resposta.cookies.getAll()) {
-      if (!somenteRemocao || cookie.maxAge === 0) {
+      const expiracao = cookie.expires
+        ? new Date(cookie.expires).getTime()
+        : Number.NaN;
+      const remocao =
+        cookie.value === "" &&
+        (cookie.maxAge === 0 ||
+          (Number.isFinite(expiracao) && expiracao <= Date.now()));
+
+      if (!somenteRemocao || remocao) {
         destino.cookies.set(cookie);
       }
     }
@@ -152,8 +160,18 @@ export async function proxy(request: NextRequest) {
       },
       setAll(cookiesParaDefinir) {
         // Propaga tokens renovados tanto no request atual quanto no browser.
-        cookiesParaDefinir.forEach(({ name, value }) => request.cookies.set(name, value));
+        cookiesParaDefinir.forEach(({ name, value }) =>
+          request.cookies.set(name, value)
+        );
+
+        // Preservar cookies de chamadas anteriores de setAll.
+        const cookiesAnteriores = resposta.cookies.getAll();
         resposta = NextResponse.next({ request });
+
+        cookiesAnteriores.forEach((cookie) => {
+          resposta.cookies.set(cookie);
+        });
+
         cookiesParaDefinir.forEach(({ name, value, options }) => {
           resposta.cookies.set(name, value, options);
         });
