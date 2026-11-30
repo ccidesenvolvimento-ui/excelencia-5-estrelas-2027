@@ -1,0 +1,94 @@
+name: Validar RLS colaboradores piloto isolado
+
+on:
+  pull_request:
+    branches:
+      - integration/candidata-final-111
+
+permissions:
+  contents: read
+
+jobs:
+  colaboradores-rls:
+    if: github.head_ref == 'integration/auth-piloto-isolado-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Verificar isolamento inicial
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+          test -f scripts/testar-colaboradores-rls-local-e2e.cjs
+          node --check scripts/testar-colaboradores-rls-local-e2e.cjs
+
+      - name: Testar Supabase Auth e RLS locais
+        shell: bash
+        timeout-minutes: 24
+        run: |
+          set -euo pipefail
+          set +x
+
+          cleanup() {
+            ./node_modules/.bin/supabase stop --no-backup || true
+          }
+
+          trap cleanup EXIT
+
+          # Exclusivo do runner descartavel.
+          # Nao utilizar supabase link, db push ou credenciais Cloud.
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+
+          unset SUPABASE_URL
+          unset SUPABASE_ANON_KEY
+          unset SUPABASE_SERVICE_ROLE_KEY
+          unset SUPABASE_PROJECT_REF
+
+          ./node_modules/.bin/supabase start
+
+          export SUPABASE_URL="http://127.0.0.1:54321"
+
+          # Chaves efemeras fornecidas pelo Supabase local.
+          eval "$(
+            ./node_modules/.bin/supabase status -o env |
+              grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)='
+          )"
+
+          test -n "${ANON_KEY:-}"
+          test -n "${SERVICE_ROLE_KEY:-}"
+          test "$ANON_KEY" != "$SERVICE_ROLE_KEY"
+
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+
+          node scripts/testar-colaboradores-rls-local-e2e.cjs
+
+          echo "E2E RLS concluido no runner descartavel."
+
+      - name: Confirmar arquivos preservados
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+          git diff --exit-code
+          echo "Arquivos de producao preservados."
