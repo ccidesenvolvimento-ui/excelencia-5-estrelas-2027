@@ -33,7 +33,26 @@ function laboratorio({
       this.status = opcoes.status || 200;
       this.body = corpo;
       this.headers = opcoes.headers || {};
-      this.cookies = { set() {} };
+      const cookies = new Map();
+      this.cookies = {
+        set(nome, valor, opcoes) {
+          if (typeof nome === "object" && nome !== null) {
+            const { name, value, ...options } = nome;
+            cookies.set(name, { value, ...options });
+          } else {
+            cookies.set(nome, { value: valor, ...opcoes });
+          }
+        },
+        get(nome) {
+          return cookies.get(nome);
+        },
+        getAll() {
+          return Array.from(cookies, ([name, cookie]) => ({
+            name,
+            ...cookie
+          }));
+        }
+      };
     }
 
     static next() {

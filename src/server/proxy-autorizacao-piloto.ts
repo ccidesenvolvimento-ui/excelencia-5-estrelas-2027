@@ -130,6 +130,21 @@ export async function proxy(request: NextRequest) {
   if (!config) return naoAutorizado(request);
 
   let resposta = NextResponse.next({ request });
+
+  // Preserva cookies gerados pelo Supabase em respostas de erro.
+  // Em 401, encaminha SOMENTE instrucoes de remocao.
+  function finalizarComCookies(
+    destino: NextResponse,
+    somenteRemocao = false
+  ) {
+    for (const cookie of resposta.cookies.getAll()) {
+      if (!somenteRemocao || cookie.maxAge === 0) {
+        destino.cookies.set(cookie);
+      }
+    }
+    return destino;
+  }
+
   const supabase = createServerClient(config.url, config.chave, {
     cookies: {
       getAll() {
@@ -149,7 +164,9 @@ export async function proxy(request: NextRequest) {
   try {
     // getUser consulta Auth remotamente; não confia em sessão local não verificada.
     const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) return naoAutorizado(request);
+    if (error || !data.user) {
+      return finalizarComCookies(naoAutorizado(request), true);
+    }
 
     // Somente rotas e metodos explicitamente auditados
     // podem chegar aos seus handlers, que validam operacao e filial.
@@ -160,9 +177,11 @@ export async function proxy(request: NextRequest) {
         request.method === "GET";
 
       if (!leituraColaboradores) {
-        return acessoCorporativoNegado(
-          request,
-          "Endpoint ainda nao autorizado no piloto."
+        return finalizarComCookies(
+          acessoCorporativoNegado(
+            request,
+            "Endpoint ainda nao autorizado no piloto."
+          )
         );
       }
 
@@ -185,17 +204,21 @@ export async function proxy(request: NextRequest) {
       caminho === "/motorista" || caminho.startsWith("/motorista/");
 
     if (!permissaoExigida && !rotaApi && !rotaMotorista) {
-      return acessoCorporativoNegado(
-        request,
-        "Rota corporativa não autorizada."
+      return finalizarComCookies(
+        acessoCorporativoNegado(
+          request,
+          "Rota corporativa não autorizada."
+        )
       );
     }
 
     if (permissaoExigida) {
       const negarAcesso = () =>
-        acessoCorporativoNegado(
-          request,
-          "Acesso corporativo não autorizado."
+        finalizarComCookies(
+          acessoCorporativoNegado(
+            request,
+            "Acesso corporativo não autorizado."
+          )
         );
 
       const { data: perfil, error: erroPerfil } =
@@ -236,7 +259,7 @@ export async function proxy(request: NextRequest) {
 
     return resposta;
   } catch {
-    return naoAutorizado(request);
+    return finalizarComCookies(naoAutorizado(request), true);
   }
 }
 
