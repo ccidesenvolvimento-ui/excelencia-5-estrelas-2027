@@ -3,7 +3,7 @@ name: Validar HTTP colaboradores piloto isolado
 on:
   pull_request:
     branches:
-      - main
+      - integration/candidata-final-111
 
 permissions:
   contents: read
