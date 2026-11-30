@@ -1,0 +1,130 @@
+name: Validar HTTP colaboradores piloto isolado
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  colaboradores-node:
+    if: github.head_ref == 'integration/auth-piloto-isolado-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_DEPLOY_TARGET: "node-piloto"
+      SUPABASE_URL: ""
+      SUPABASE_PUBLISHABLE_KEY: ""
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Verificar arquivos temporarios ausentes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+
+      - name: Compilar com rota e proxy temporarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          cleanup() {
+            rm -f src/proxy.ts
+            rm -f src/app/api/corporativo/colaboradores/route.ts
+            rmdir src/app/api/corporativo/colaboradores \
+              src/app/api/corporativo src/app/api \
+              2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          mkdir -p src/app/api/corporativo/colaboradores
+
+          cp src/server/proxy-autorizacao-piloto.ts src/proxy.ts
+          cp src/server/templates/colaboradores-corporativo-route.ts \
+            src/app/api/corporativo/colaboradores/route.ts
+
+          EXCELENCIA_AUTH_GUARD_ENABLED=false npm run build
+
+      - name: Testar HTTP real sem credenciais
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Os arquivos temporarios foram removidos apos o build.
+          # O artefato .next ja contem o proxy e a rota compilados.
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+
+          server_pid=""
+
+          cleanup() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+          }
+
+          trap cleanup EXIT
+
+          iniciar() {
+            local modo="$1"
+            local guard="$2"
+            local porta="$3"
+
+            EXCELENCIA_AUTH_GUARD_ENABLED="$guard" \
+              ./node_modules/.bin/next start \
+                --hostname 127.0.0.1 --port "$porta" \
+                > /tmp/e5-colaboradores-ci.log 2>&1 &
+
+            server_pid=$!
+
+            local pronto=0
+            for i in $(seq 1 45); do
+              if curl --silent --output /dev/null \
+                --max-time 2 \
+                http://127.0.0.1:${porta}/api/corporativo/colaboradores; then
+                pronto=1
+                break
+              fi
+              sleep 1
+            done
+
+            if [ "$pronto" != "1" ]; then
+              cat /tmp/e5-colaboradores-ci.log
+              return 1
+            fi
+
+            E5_HTTP_CI_MODO="$modo" E5_HTTP_CI_PORT="$porta" \
+              node scripts/testar-http-colaboradores-next-ci.cjs
+
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+            server_pid=""
+          }
+
+          iniciar guard-ligado true 3196
+          iniciar guard-desligado false 3195
+
+      - name: Confirmar isolamento dos arquivos
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+          git diff --exit-code
+          echo "Integracao HTTP descartavel preservada."
