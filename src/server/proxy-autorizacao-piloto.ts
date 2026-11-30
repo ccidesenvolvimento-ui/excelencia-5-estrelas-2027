@@ -149,14 +149,23 @@ export async function proxy(request: NextRequest) {
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) return naoAutorizado(request);
 
-    // Fail closed: APIs aguardam homologacao individual.
-    // Nenhuma sessao autenticada libera APIs por padrao.
+    // Somente rotas e metodos explicitamente auditados
+    // podem chegar aos seus handlers, que validam operacao e filial.
     const caminhoApi = request.nextUrl.pathname;
     if (caminhoApi === "/api" || caminhoApi.startsWith("/api/")) {
-      return acessoCorporativoNegado(
-        request,
-        "Endpoint ainda nao autorizado no piloto."
-      );
+      const leituraColaboradores =
+        caminhoApi === "/api/corporativo/colaboradores" &&
+        request.method === "GET";
+
+      if (!leituraColaboradores) {
+        return acessoCorporativoNegado(
+          request,
+          "Endpoint ainda nao autorizado no piloto."
+        );
+      }
+
+      // O handler ainda deve validar perfil, permissao e RLS.
+      return resposta;
     }
 
     // Permissões corporativas são consultadas no Supabase.

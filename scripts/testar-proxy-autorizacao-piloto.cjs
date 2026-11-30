@@ -17,6 +17,7 @@ const compilado = ts.transpileModule(fonte, {
 
 function laboratorio({
   caminho = "/painel",
+  metodo = "GET",
   guard = true,
   configuracao = true,
   usuario = { id: "usuario-A" },
@@ -122,6 +123,7 @@ function laboratorio({
   });
 
   const request = {
+    method: metodo,
     nextUrl: {
       pathname: caminho,
       clone() {
@@ -241,4 +243,57 @@ test("API com sessao e sem autorizacao explicita recebe 403", async () => {
     lab.chamadas.some(x => x.startsWith("from:")),
     false
   );
+});
+
+test("GET colaboradores chega somente ao handler", async () => {
+  const lab = laboratorio({
+    caminho: "/api/corporativo/colaboradores"
+  });
+  const resposta = await lab.executar();
+
+  assert.equal(resposta.status, 200);
+  assert.equal(
+    lab.chamadas.some(x => x.startsWith("from:")),
+    false
+  );
+});
+
+test("POST colaboradores continua bloqueado", async () => {
+  const lab = laboratorio({
+    caminho: "/api/corporativo/colaboradores",
+    metodo: "POST"
+  });
+  const resposta = await lab.executar();
+
+  assert.equal(resposta.status, 403);
+});
+
+test("ranking e ajustes continuam bloqueados", async () => {
+  for (const caminho of [
+    "/api/ranking-efetivo",
+    "/api/ajustes-notas"
+  ]) {
+    const lab = laboratorio({ caminho });
+    const resposta = await lab.executar();
+    assert.equal(resposta.status, 403);
+  }
+});
+
+test("rota semelhante nao entra na lista permitida", async () => {
+  const lab = laboratorio({
+    caminho: "/api/corporativo/colaboradores/extra"
+  });
+  const resposta = await lab.executar();
+
+  assert.equal(resposta.status, 403);
+});
+
+test("GET colaboradores sem sessao continua bloqueado", async () => {
+  const lab = laboratorio({
+    caminho: "/api/corporativo/colaboradores",
+    usuario: null
+  });
+  const resposta = await lab.executar();
+
+  assert.equal(resposta.status, 401);
 });
