@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { IconeSistema, type NomeIconeSistema } from "@/components/IconesSistema";
 
 type ItemMenu = { url: string; titulo: string; icone: NomeIconeSistema };
@@ -20,34 +20,75 @@ const itens: ItemMenu[] = [
 const CHAVE_MENU = "excelencia-5-estrelas-sidebar-modo-v05";
 type ModoMenu = "flutuante" | "fixo";
 
+const EVENTO_MENU = "excelencia-5-estrelas-modo-menu";
+
+function consultarModoMenu(): ModoMenu {
+  try {
+    return window.localStorage.getItem(CHAVE_MENU) === "fixo" ? "fixo" : "flutuante";
+  } catch {
+    return "flutuante";
+  }
+}
+
+function consultarModoServidor(): ModoMenu {
+  return "flutuante";
+}
+
+function observarModoMenu(atualizar: () => void): () => void {
+  window.addEventListener("storage", atualizar);
+  window.addEventListener(EVENTO_MENU, atualizar);
+  return () => {
+    window.removeEventListener("storage", atualizar);
+    window.removeEventListener(EVENTO_MENU, atualizar);
+  };
+}
+
 export function Navegacao({ children }: { children: ReactNode }) {
   const caminho = (usePathname() || "/").replace(/\/+$/, "") || "/";
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
   // No primeiro acesso a navegação começa flutuante. Só o botão superior fixa o menu.
-  const [modoMenu, setModoMenu] = useState<ModoMenu>("flutuante");
+  const modoPersistido = useSyncExternalStore(
+    observarModoMenu,
+    consultarModoMenu,
+    consultarModoServidor
+  );
+  const [modoVolatil, setModoVolatil] = useState<ModoMenu | null>(null);
+  const modoMenu = modoVolatil ?? modoPersistido;
   const [expansaoTemporaria, setExpansaoTemporaria] = useState(false);
-  const [mobileAberto, setMobileAberto] = useState(false);
+  const [estadoMobile, setEstadoMobile] = useState({ caminho, aberto: false });
+  const mobileAberto = estadoMobile.caminho === caminho && estadoMobile.aberto;
+
+  function setMobileAberto(proximo: boolean | ((atual: boolean) => boolean)) {
+    setEstadoMobile({
+      caminho,
+      aberto: typeof proximo === "function" ? proximo(mobileAberto) : proximo
+    });
+  }
+
   const flutuante = modoMenu === "flutuante";
   const expandida = !flutuante || expansaoTemporaria;
 
   useEffect(() => {
-    try {
-      setModoMenu(window.localStorage.getItem(CHAVE_MENU) === "fixo" ? "fixo" : "flutuante");
-    } catch { /* armazenamento indisponível */ }
-  }, []);
-  useEffect(() => { setMobileAberto(false); }, [caminho]);
-  useEffect(() => {
     if (!mobileAberto) return;
-    const tecla = (evento: KeyboardEvent) => { if (evento.key === "Escape") setMobileAberto(false); };
+    const tecla = (evento: KeyboardEvent) => {
+      if (evento.key === "Escape") {
+        setEstadoMobile(atual => ({ ...atual, aberto: false }));
+      }
+    };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, [mobileAberto]);
 
   function alternarModo() {
     const proximo: ModoMenu = flutuante ? "fixo" : "flutuante";
-    setModoMenu(proximo);
     setExpansaoTemporaria(false);
-    try { window.localStorage.setItem(CHAVE_MENU, proximo); } catch { /* armazenamento indisponível */ }
+    try {
+      window.localStorage.setItem(CHAVE_MENU, proximo);
+      setModoVolatil(null);
+      window.dispatchEvent(new Event(EVENTO_MENU));
+    } catch {
+      setModoVolatil(proximo);
+    }
   }
 
   // A rota pública tem experiência independente e mobile-first, sem o painel administrativo.

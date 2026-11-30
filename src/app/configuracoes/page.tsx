@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useMemo,useState,useSyncExternalStore,type SetStateAction} from "react";
 import {AvisoDemo,Cabecalho,BlocoTitulo} from "@/components/Elementos";
 import {categorias,estrelas,pesos,rotulos,pessoas} from "@/lib/dados-demo";
 
@@ -15,24 +15,91 @@ const INICIAIS:UsuarioDemo[]=[...ADMINS,{id:"consulta-001",nome:"Usuário demons
 const STORAGE="excelencia-5-estrelas-usuarios-demo-v06";
 const abas:{id:Aba;nome:string}[]=[{id:"regras",nome:"Regras e ciclos"},{id:"usuarios",nome:"Usuários e acessos"},{id:"seguranca",nome:"Segurança e auditoria"}];
 
+const EVENTO_USUARIOS = "excelencia-usuarios-demo-alterados";
+const EVENTO_ABA = "excelencia-configuracoes-aba-alterada";
+
+function assinarUsuarios(atualizar: () => void) {
+  window.addEventListener("storage", atualizar);
+  window.addEventListener(EVENTO_USUARIOS, atualizar);
+  return () => {
+    window.removeEventListener("storage", atualizar);
+    window.removeEventListener(EVENTO_USUARIOS, atualizar);
+  };
+}
+
+function lerUsuarios() {
+  try { return window.localStorage.getItem(STORAGE); }
+  catch { return null; }
+}
+
+function validarUsuarios(texto: string | null): UsuarioDemo[] {
+  try {
+    const salvo: unknown = JSON.parse(texto || "null");
+    if (
+      Array.isArray(salvo) &&
+      salvo.length >= 3 &&
+      salvo.every(x =>
+        x &&
+        typeof x.id === "string" &&
+        typeof x.nome === "string" &&
+        Array.isArray(x.filiais) &&
+        Array.isArray(x.permissoes) &&
+        typeof x.ativo === "boolean" &&
+        ["Administrador", "Analista", "Consulta"].includes(x.perfil)
+      )
+    ) return salvo as UsuarioDemo[];
+  } catch { /* Preferencias locais invalidas */ }
+  return INICIAIS;
+}
+
+function lerAba(): Aba {
+  if (window.location.hash === "#usuarios") return "usuarios";
+  if (window.location.hash === "#seguranca") return "seguranca";
+  return "regras";
+}
+
+function assinarAba(atualizar: () => void) {
+  window.addEventListener("hashchange", atualizar);
+  window.addEventListener(EVENTO_ABA, atualizar);
+  return () => {
+    window.removeEventListener("hashchange", atualizar);
+    window.removeEventListener(EVENTO_ABA, atualizar);
+  };
+}
+
 export default function Configuracoes(){
- const [aba,setAba]=useState<Aba>("regras");
- const [usuarios,setUsuarios]=useState<UsuarioDemo[]>(INICIAIS);
+ const aba=useSyncExternalStore(assinarAba,lerAba,()=> "regras" as Aba);
+ const textoUsuarios=useSyncExternalStore(
+   assinarUsuarios,lerUsuarios,()=>null
+ );
+ const usuariosPersistidos=useMemo(
+   ()=>validarUsuarios(textoUsuarios),[textoUsuarios]
+ );
+ const [usuariosVolateis,setUsuariosVolateis]=useState<UsuarioDemo[]|null>(null);
+ const usuarios=usuariosVolateis??usuariosPersistidos;
+
+ function setUsuarios(proximo: SetStateAction<UsuarioDemo[]>) {
+   const valor=typeof proximo==="function"?proximo(usuarios):proximo;
+   try {
+     window.localStorage.setItem(STORAGE,JSON.stringify(valor));
+     setUsuariosVolateis(null);
+     window.dispatchEvent(new Event(EVENTO_USUARIOS));
+   } catch {
+     setUsuariosVolateis(valor);
+   }
+ }
  const [selecionado,setSelecionado]=useState("consulta-001");
  const [novoNome,setNovoNome]=useState("");
  const [novoPerfil,setNovoPerfil]=useState<Perfil>("Consulta");
- const [carregado,setCarregado]=useState(false);
+
  const [aviso,setAviso]=useState("");
- useEffect(()=>{
-   if(window.location.hash==="#usuarios")setAba("usuarios");
-   else if(window.location.hash==="#seguranca")setAba("seguranca");
-   try{const salvo=JSON.parse(localStorage.getItem(STORAGE)||"null") as UsuarioDemo[]|null;
-     if(Array.isArray(salvo) && salvo.length>=3 && salvo.every(x=>x&&typeof x.id==="string"&&typeof x.nome==="string"&&Array.isArray(x.filiais)&&Array.isArray(x.permissoes)&&typeof x.ativo==="boolean"&&["Administrador","Analista","Consulta"].includes(x.perfil)))setUsuarios(salvo);
-   }catch{/* armazenamento desabilitado */}
-   setCarregado(true);
- },[]);
- useEffect(()=>{if(carregado){try{localStorage.setItem(STORAGE,JSON.stringify(usuarios))}catch{/* navegador bloqueou */}}},[usuarios,carregado]);
- function mudarAba(proxima:Aba){setAba(proxima);if(typeof window!=="undefined")window.history.replaceState(null,"",proxima==="regras"?window.location.pathname:`#${proxima}`);}
+ function mudarAba(proxima:Aba){
+   window.history.replaceState(
+     null,"",
+     proxima==="regras"?window.location.pathname:`#${proxima}`
+   );
+   window.dispatchEvent(new Event(EVENTO_ABA));
+ }
  const usuario=usuarios.find(u=>u.id===selecionado)??usuarios[0];
  function atualizar(alteracoes:Partial<UsuarioDemo>){if(!usuario||usuario.perfil==="Administrador")return;setUsuarios(atual=>atual.map(u=>u.id===usuario.id?{...u,...alteracoes}:u));setAviso("Preferências de demonstração alteradas somente neste navegador.")}
  function criarUsuario(){const nome=novoNome.trim();if(nome.length<3){setAviso("Preencha um nome fictício com pelo menos três caracteres.");return}

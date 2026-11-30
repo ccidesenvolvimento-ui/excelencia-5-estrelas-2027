@@ -71,7 +71,7 @@ export function avaliarComNotas(pessoa:Pessoa,periodo:Periodo,mes:number,obterNo
  const inseguro=amostras.some(n=>estrelas.some(e=>n[e]===0));
  const mensais=amostras.map(n=>estrelas.some(e=>n[e]===undefined)?null:Math.round(estrelas.reduce((s,e)=>s+(n[e]??0)*pesos[e],0)*100)/100);
  const score=mensais.some(s=>s===null)?null:Math.round(mensais.reduce<number>((s,v)=>s+(v??0),0)/mensais.length*100)/100;
- const notas:Object=Object.fromEntries(estrelas.map(e=>[e,amostras.every(n=>n[e]!==undefined)?Math.round(amostras.reduce((s,n)=>s+(n[e]??0),0)/amostras.length*100)/100:undefined]));
+ const notas=Object.fromEntries(estrelas.map(e=>[e,amostras.every(n=>n[e]!==undefined)?Math.round(amostras.reduce((s,n)=>s+(n[e]??0),0)/amostras.length*100)/100:undefined]));
  return {pessoa,notas:notas as Notas,score,status:faltantes.length?"Pendente":inseguro?"Inelegível":"Elegível",posicao:null,faltantes,mensais};
 }
 

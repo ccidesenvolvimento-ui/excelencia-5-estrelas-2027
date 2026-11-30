@@ -108,7 +108,7 @@ function desenharCabecalho(ctx: CanvasRenderingContext2D, logo: HTMLImageElement
 
 function desenharContexto(ctx: CanvasRenderingContext2D, dados: DadosRankingPDF, pagina: number, total: number): void {
   const informacao = `${dados.periodo}  ·  ${dados.filial}  ·  ${dados.ordenacao}`;
-  texto(ctx, "CLASSIFICAÇÃO OFICIAL", 28, 128, 9.3, AZUL, 700);
+  texto(ctx, "CLASSIFICAÇÃO DEMONSTRATIVA", 28, 128, 9.3, AZUL, 700);
   texto(ctx, informacao, 28, 148, 10.1, BRANCO, 500, "left", 610);
   texto(ctx, `${pagina}/${total}`, 813, 143, 10, MUTED, 700, "right");
 }

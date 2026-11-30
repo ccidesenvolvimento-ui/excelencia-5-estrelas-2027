@@ -1,12 +1,43 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { AvisoDemo, Cabecalho, BlocoTitulo } from "@/components/Elementos";
 import { categorias, pessoas } from "@/lib/dados-demo";
 import estilos from "./rh0034.module.css";
 import { conferirSelecaoRh0034, type ResultadoSelecao } from "@/lib/validar-rh0034";
 
 const STORAGE = "demo-classificacao-2027";
+
+const semAssinatura = () => () => {};
+const leituraServidor = () => null;
+const leituraCliente = () => {
+  try {
+    return window.localStorage.getItem(STORAGE);
+  } catch {
+    return null;
+  }
+};
+
+function validarCorrecoes(texto: string | null): Record<string, string> {
+  if (!texto) return {};
+  try {
+    const salvo: unknown = JSON.parse(texto);
+    if (
+      salvo &&
+      typeof salvo === "object" &&
+      !Array.isArray(salvo)
+    ) {
+      return Object.fromEntries(
+        Object.entries(salvo).filter(
+          ([id, valor]) => typeof id === "string" && typeof valor === "string"
+        )
+      );
+    }
+  } catch {
+    // Armazenamento opcional ou inválido.
+  }
+  return {};
+}
 
 export default function RH0034() {
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -19,20 +50,30 @@ export default function RH0034() {
   const [filialFiltro, setFilialFiltro] = useState("");
   const [funcaoFiltro, setFuncaoFiltro] = useState("");
   const [situacaoFiltro, setSituacaoFiltro] = useState("");
-  const [correcoes, setCorrecoes] = useState<Record<string, string>>({});
-  const [carregou, setCarregou] = useState(false);
+  const textoSalvo = useSyncExternalStore(
+    semAssinatura,
+    leituraCliente,
+    leituraServidor
+  );
+  const carregou = useSyncExternalStore(
+    semAssinatura,
+    () => true,
+    () => false
+  );
+  const [edicoesLocais, setEdicoesLocais] =
+    useState<Record<string, string> | null>(null);
 
-  useEffect(() => {
-    try {
-      const salvo = JSON.parse(window.localStorage.getItem(STORAGE) || "{}");
-      if (salvo && typeof salvo === "object" && !Array.isArray(salvo)) setCorrecoes(salvo);
-    } catch { /* armazenamento opcional */ }
-    setCarregou(true);
-  }, []);
+  const correcoes = useMemo(
+    () => edicoesLocais ?? validarCorrecoes(textoSalvo),
+    [edicoesLocais, textoSalvo]
+  );
 
   const elegiveisBase = pessoas;
-  const classificacaoDe = (p: typeof pessoas[number]) =>
-    correcoes[p.id] ?? p.categoria ?? "";
+  const classificacaoDe = useCallback(
+    (p: typeof pessoas[number]) =>
+      correcoes[p.id] ?? p.categoria ?? "",
+    [correcoes]
+  );
 
   const pendentes = elegiveisBase.filter(p => !classificacaoDe(p)).length;
   const classificados = elegiveisBase.filter(p => {
@@ -52,15 +93,15 @@ export default function RH0034() {
       (!filialFiltro || p.filial === filialFiltro) &&
       (!funcaoFiltro || p.funcao === funcaoFiltro) &&
       (!situacaoFiltro || p.situacao === situacaoFiltro);
-  }), [busca, categoriaFiltro, filialFiltro, funcaoFiltro, situacaoFiltro, correcoes]);
+  }), [busca, categoriaFiltro, filialFiltro, funcaoFiltro, situacaoFiltro, classificacaoDe]);
 
   function alterar(id: string, valor: string) {
     const novo = { ...correcoes, [id]: valor };
-    setCorrecoes(novo);
+    setEdicoesLocais(novo);
     try { window.localStorage.setItem(STORAGE, JSON.stringify(novo)); } catch { /* armazenamento opcional */ }
   }
   function limparClassificacoes() {
-    setCorrecoes({});
+    setEdicoesLocais({});
     try { window.localStorage.removeItem(STORAGE); } catch { /* armazenamento opcional */ }
   }
   function selecionar(arquivoEscolhido: File | null) {

@@ -56,9 +56,6 @@ export default function Ranking(){
   if(!relatorioAberto)return;
   let cancelado=false;
   paginasCanvas.current=[];
-  setGerando(true);
-  setErroPDF("");
-  setPaginasPrevia([]);
   renderizarPaginasRelatorio(dadosPDF,base).then(paginas=>{
     if(cancelado)return;
     paginasCanvas.current=paginas;
@@ -82,7 +79,7 @@ export default function Ranking(){
  }
 
  function csv(){
-   const cabecalho=["Posição oficial","Nome","Filial","Matrícula","Segmento","Período",...colunas,"Score médio"];
+   const cabecalho=["Posição demonstrativa","Nome","Filial","Matrícula","Segmento","Período",...colunas,"Score médio"];
    exportarCsv(`ranking_${categoria.toLowerCase().replace(/[^a-z0-9]+/gi,"-")}_top-${limite}_${periodo}_DEMO.csv`,[cabecalho,...relatorio.map(r=>[
     r.posicao??"",r.pessoa.nome,r.pessoa.filial,r.pessoa.matricula,categoria,periodoTexto,
     ...(periodo==="anual"?r.mensais.map(v=>formatarNota(v)):estrelas.map(e=>formatarNota(r.notas[e]))),formatarNota(r.score)
@@ -91,7 +88,13 @@ export default function Ranking(){
 
 
  return <>
-   <Cabecalho tag="DESEMPENHO OPERACIONAL / RANKINGS" titulo="Ranking de Excelência" descricao="Compare as cinco estrelas, consulte as posições por segmento e gere relatórios diretamente dos filtros selecionados." acao={<button className="botao" type="button" onClick={()=>setRelatorioAberto(true)}>▤ Gerar relatório</button>}/>
+   <Cabecalho tag="DESEMPENHO OPERACIONAL / RANKINGS" titulo="Ranking de Excelência" descricao="Compare as cinco estrelas, consulte as posições por segmento e gere relatórios diretamente dos filtros selecionados." acao={<button className="botao" type="button" onClick={()=>{
+     paginasCanvas.current=[];
+     setPaginasPrevia([]);
+     setErroPDF("");
+     setGerando(true);
+     setRelatorioAberto(true);
+   }}>▤ Gerar relatório</button>}/>
    <AvisoDemo texto="Rankings e relatórios demonstrativos com dados fictícios. Colaboradores pendentes não aparecem na classificação; os resultados não são oficiais."/>
    <div className="controles no-print ranking-fase3-filtros">
      <div className="campo"><label htmlFor="rank-periodo">Período</label><select id="rank-periodo" value={periodo} onChange={e=>setPeriodo(e.target.value as Periodo)}>{periodos.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></div>
@@ -103,7 +106,7 @@ export default function Ranking(){
    </div>
    <div className="mod-grid-estatisticas ranking-fase3-resumo">
       <div className="mod-estatistica"><small>Visíveis no ranking</small><strong>{lista.length}</strong><span>Participantes para os filtros atuais</span></div>
-      <div className="mod-estatistica verde"><small>Elegíveis</small><strong>{elegiveis.length}</strong><span>Com posição oficial</span></div>
+      <div className="mod-estatistica verde"><small>Elegíveis</small><strong>{elegiveis.length}</strong><span>Com posição demonstrativa</span></div>
       <div className="mod-estatistica vermelho"><small>Inelegíveis</small><strong>{inelegiveis.length}</strong><span>Sem posição</span></div>
       <div className="mod-estatistica amarelo"><small>Pendentes</small><strong>{pendentes}</strong><span>Não entram no ranking</span></div>
    </div>
