@@ -77,7 +77,7 @@ substituirExatamente(
     Boolean(chave) &&
     chave === process.env.SUPABASE_ANON_KEY;
 
-  if (!url || (!chave?.startsWith("sb_publishable_") && !localCi)) {
+  if (!url || !chave || (!chave.startsWith("sb_publishable_") && !localCi)) {
     return null;
   }`,
   "validacao da chave"
