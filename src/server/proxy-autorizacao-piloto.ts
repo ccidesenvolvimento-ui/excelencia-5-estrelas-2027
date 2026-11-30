@@ -25,6 +25,8 @@ function publica(pathname: string) {
   // Endpoints de API sempre passam pela verificação de identidade.
   if (caminho === "/api" || caminho.startsWith("/api/")) return false;
   return rotasPublicas.has(caminho) ||
+    caminho === "/motorista" ||
+    caminho.startsWith("/motorista/") ||
     caminho.startsWith("/_next/") ||
     recursosPublicos.has(caminho);
 }

@@ -297,3 +297,36 @@ test("GET colaboradores sem sessao continua bloqueado", async () => {
 
   assert.equal(resposta.status, 401);
 });
+
+test("portal do motorista permanece publico sem sessao", async () => {
+  const lab = laboratorio({
+    caminho: "/motorista",
+    usuario: null
+  });
+
+  const resposta = await lab.executar();
+  assert.equal(resposta.status, 200);
+  assert.equal(lab.chamadas.length, 0);
+});
+
+test("recursos internos do motorista permanecem acessiveis", async () => {
+  const lab = laboratorio({
+    caminho: "/motorista/sw.js",
+    usuario: null
+  });
+
+  const resposta = await lab.executar();
+  assert.equal(resposta.status, 200);
+  assert.equal(lab.chamadas.length, 0);
+});
+
+test("rota parecida nao recebe acesso publico", async () => {
+  const lab = laboratorio({
+    caminho: "/motoristas",
+    usuario: null
+  });
+
+  const resposta = await lab.executar();
+  assert.equal(resposta.status, 307);
+  assert.ok(resposta.destino.endsWith("/login"));
+});
