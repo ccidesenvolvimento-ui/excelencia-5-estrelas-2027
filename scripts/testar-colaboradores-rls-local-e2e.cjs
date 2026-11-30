@@ -282,6 +282,29 @@ COMMIT;
   console.log(
     "RESULTADO: 6 grupos de verificacoes E2E aprovados"
   );
+
+  // Disponibiliza as mesmas identidades para o E2E HTTP,
+  // exclusivamente no runner descartavel e apos validar o RLS.
+  if (process.env.E5_COLABORADORES_HTTP_FIXTURE === "true") {
+    assert.equal(process.env.GITHUB_ACTIONS, "true");
+    assert.equal(process.env.CI, "true");
+    assert.equal(url, "http://127.0.0.1:54321");
+
+    const caminhoFixture =
+      "/tmp/e5-colaboradores-http-fixture.json";
+
+    const fs = require("node:fs");
+
+    fs.writeFileSync(
+      caminhoFixture,
+      JSON.stringify({ usuarios, senha, ids }),
+      { encoding: "utf8", mode: 0o600, flag: "wx" }
+    );
+
+    console.log(
+      "APROVADO: fixture HTTP ficticia criada no runner"
+    );
+  }
 }
 
 executar().catch(error => {

@@ -1,0 +1,196 @@
+name: Validar HTTP Supabase colaboradores piloto
+
+on:
+  pull_request:
+    branches:
+      - integration/candidata-final-111
+
+permissions:
+  contents: read
+
+jobs:
+  colaboradores-http-supabase:
+    if: github.head_ref == 'integration/auth-piloto-isolado-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Conferir isolamento
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+          test -f scripts/testar-colaboradores-rls-local-e2e.cjs
+          test -f scripts/testar-colaboradores-http-local-e2e.cjs
+          test -f scripts/fixtures/preparar-proxy-colaboradores-local-e2e.cjs
+          node --check scripts/testar-colaboradores-rls-local-e2e.cjs
+          node --check scripts/testar-colaboradores-http-local-e2e.cjs
+          node --check scripts/fixtures/preparar-proxy-colaboradores-local-e2e.cjs
+
+      - name: Executar E2E HTTP Auth e RLS descartaveis
+        shell: bash
+        timeout-minutes: 29
+        run: |
+          set -euo pipefail
+          set +x
+
+          server_pid=""
+          backup_ssr=""
+
+          cleanup() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+
+            if [ -n "$backup_ssr" ] && [ -f "$backup_ssr" ]; then
+              cp "$backup_ssr" src/lib/supabase/sessao-servidor.ts
+              rm -f "$backup_ssr"
+            fi
+
+            rm -f src/proxy.ts
+            rm -f src/app/api/ci-login/route.ts
+            rm -f src/app/api/corporativo/colaboradores/route.ts
+
+            rmdir src/app/api/corporativo/colaboradores \
+              src/app/api/corporativo \
+              src/app/api/ci-login \
+              src/app/api 2>/dev/null || true
+
+            rm -f /tmp/e5-colaboradores-http-fixture.json
+
+            ./node_modules/.bin/supabase stop --no-backup || true
+          }
+
+          trap cleanup EXIT
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+
+          unset SUPABASE_URL
+          unset SUPABASE_ANON_KEY
+          unset SUPABASE_SERVICE_ROLE_KEY
+          unset SUPABASE_PUBLISHABLE_KEY
+          unset SUPABASE_PROJECT_REF
+
+          unset NEXT_PUBLIC_DEPLOY_TARGET
+
+          # Somente Supabase local do runner descartavel.
+          ./node_modules/.bin/supabase start \
+            > /tmp/e5-colaboradores-supabase-start.log 2>&1
+
+          export SUPABASE_URL="http://127.0.0.1:54321"
+
+          # Chaves geradas pelo Supabase CLI local.
+          # Nao publicar os valores nos logs.
+          eval "$(
+            ./node_modules/.bin/supabase status -o env |
+              grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)='
+          )"
+
+          test -n "${ANON_KEY:-}"
+          test -n "${SERVICE_ROLE_KEY:-}"
+          test "$ANON_KEY" != "$SERVICE_ROLE_KEY"
+
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
+
+          export E5_E2E_LOCAL_ONLY=true
+          export E5_COLABORADORES_HTTP_FIXTURE=true
+          export EXCELENCIA_AUTH_GUARD_ENABLED=true
+
+          # RLS real e quatro usuarios ficticios.
+          node scripts/testar-colaboradores-rls-local-e2e.cjs
+
+          test -s /tmp/e5-colaboradores-http-fixture.json
+
+          # Somente o runner recebe as rotas temporarias.
+          mkdir -p src/app/api/ci-login
+          mkdir -p src/app/api/corporativo/colaboradores
+
+          cp src/server/proxy-autorizacao-piloto.ts \
+            src/proxy.ts
+
+          cp scripts/fixtures/ci-login-route.ts \
+            src/app/api/ci-login/route.ts
+
+          cp src/server/rota-colaboradores-corporativo.ts \
+            src/app/api/corporativo/colaboradores/route.ts
+
+          backup_ssr=$(mktemp)
+          cp src/lib/supabase/sessao-servidor.ts "$backup_ssr"
+
+          node scripts/fixtures/preparar-ssr-local-e2e.cjs
+
+          node scripts/fixtures/preparar-proxy-colaboradores-local-e2e.cjs
+
+          # Build Node com rotas instaladas somente no CI.
+          npm run build
+
+          ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port 3196 \
+            > /tmp/e5-colaboradores-next.log 2>&1 &
+
+          server_pid=$!
+
+          pronto=0
+
+          for i in $(seq 1 60); do
+            codigo=$(
+              curl --silent --output /dev/null \
+                --write-out '%{http_code}' \
+                --max-time 3 \
+                http://127.0.0.1:3196/api/corporativo/colaboradores \
+                || true
+            )
+
+            if [ "$codigo" = "401" ]; then
+              pronto=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          if [ "$pronto" != "1" ]; then
+            echo "ERRO: API HTTP nao iniciou com resposta 401."
+            tail -n 45 /tmp/e5-colaboradores-next.log
+            exit 1
+          fi
+
+          node scripts/testar-colaboradores-http-local-e2e.cjs
+
+          echo "APROVADO: integracao HTTP Auth RLS no runner descartavel."
+
+      - name: Confirmar integridade do checkout
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test ! -e src/proxy.ts
+          test ! -d src/app/api
+
+          git diff --exit-code
+
+          echo "APROVADO: arquivos versionados preservados."
