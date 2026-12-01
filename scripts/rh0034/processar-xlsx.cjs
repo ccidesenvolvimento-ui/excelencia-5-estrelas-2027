@@ -10,6 +10,10 @@ const {
   validarLinhasRh0034,
 } = require("./validar-linhas.cjs");
 
+const {
+  resumirClassificacaoRh0034,
+} = require("./classificar-participacao.cjs");
+
 const LIMITE_BYTES = 15 * 1024 * 1024;
 const LIMITE_ABAS = 20;
 
@@ -63,14 +67,26 @@ async function processarXlsxRh0034(buffer) {
     throw new Error("A RH0034 não contém registros.");
   }
 
+  const classificacao = resumirClassificacaoRh0034(
+    resultado.registros
+  );
+
   return {
     tipo: "rh0034",
     aba: resultado.aba,
     linhaCabecalho: resultado.linhaCabecalho,
     totalAnalisado:
-      resultado.linhasValidas + resultado.linhasComErro,
+      resultado.linhasValidas +
+      resultado.linhasComErro +
+      (resultado.linhasRepetidasConsolidadas ?? 0),
+    colaboradoresValidos: resultado.linhasValidas,
     linhasValidas: resultado.linhasValidas,
     linhasComErro: resultado.linhasComErro,
+    linhasRepetidasConsolidadas:
+      resultado.linhasRepetidasConsolidadas ?? 0,
+    colaboradoresComDivergencia:
+      resultado.colaboradoresComDivergencia ?? 0,
+    classificacao,
     registros: resultado.registros,
     erros: resultado.erros,
     podeConfirmar: false,

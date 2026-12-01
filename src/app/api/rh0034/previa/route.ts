@@ -24,6 +24,16 @@ type ResultadoPrevia = {
     linha: number;
     problemas: string[];
   }>;
+  classificacao: {
+    analisados: number;
+    naoParticipantes: number;
+    categoriaTruckToco: number;
+    categoriaOperadores: number;
+    pendentes: number;
+    gravacaoAutorizada: false;
+  };
+  linhasRepetidasConsolidadas: number;
+  colaboradoresComDivergencia: number;
 };
 
 function responder(
@@ -171,6 +181,11 @@ export async function POST(request: NextRequest) {
       totalAnalisado: resultado.totalAnalisado,
       linhasValidas: resultado.linhasValidas,
       linhasComErro: resultado.linhasComErro,
+      linhasRepetidasConsolidadas:
+        resultado.linhasRepetidasConsolidadas,
+      colaboradoresComDivergencia:
+        resultado.colaboradoresComDivergencia,
+      classificacao: resultado.classificacao,
       erros: resultado.erros,
       podeConfirmar: false,
       gravacaoExecutada: false,

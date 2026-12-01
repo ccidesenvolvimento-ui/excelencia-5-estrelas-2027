@@ -12,12 +12,24 @@ type ErroLinha = {
   problemas: string[];
 };
 
+type Classificacao = {
+  analisados: number;
+  naoParticipantes: number;
+  categoriaTruckToco: number;
+  categoriaOperadores: number;
+  pendentes: number;
+  gravacaoAutorizada: false;
+};
+
 type Resultado = {
   aba: string;
   totalAnalisado: number;
   linhasValidas: number;
   linhasComErro: number;
   erros: ErroLinha[];
+  linhasRepetidasConsolidadas: number;
+  colaboradoresComDivergencia: number;
+  classificacao: Classificacao;
 };
 
 export default function PreviaRh0034() {
@@ -95,6 +107,34 @@ export default function PreviaRh0034() {
         throw new Error("Prévia incompleta ou inválida.");
       }
 
+      const c = previa.classificacao;
+
+      if (
+        !c ||
+        !Number.isSafeInteger(c.analisados) ||
+        !Number.isSafeInteger(c.naoParticipantes) ||
+        !Number.isSafeInteger(c.categoriaTruckToco) ||
+        !Number.isSafeInteger(c.categoriaOperadores) ||
+        !Number.isSafeInteger(c.pendentes) ||
+        !Number.isSafeInteger(previa.linhasRepetidasConsolidadas) ||
+        !Number.isSafeInteger(previa.colaboradoresComDivergencia) ||
+        c.gravacaoAutorizada !== false ||
+        c.analisados < 0 ||
+        c.naoParticipantes < 0 ||
+        c.categoriaTruckToco < 0 ||
+        c.categoriaOperadores < 0 ||
+        c.pendentes < 0 ||
+        (previa.linhasRepetidasConsolidadas ?? -1) < 0 ||
+        (previa.colaboradoresComDivergencia ?? -1) < 0 ||
+        c.analisados !== previa.linhasValidas ||
+        c.naoParticipantes +
+          c.categoriaTruckToco +
+          c.categoriaOperadores +
+          c.pendentes !== c.analisados
+      ) {
+        throw new Error("Resumo de classificação inconsistente.");
+      }
+
       const erros = previa.erros.every(
         item =>
           item &&
@@ -115,6 +155,11 @@ export default function PreviaRh0034() {
         linhasValidas: previa.linhasValidas as number,
         linhasComErro: previa.linhasComErro as number,
         erros: previa.erros,
+        linhasRepetidasConsolidadas:
+          previa.linhasRepetidasConsolidadas ?? 0,
+        colaboradoresComDivergencia:
+          previa.colaboradoresComDivergencia ?? 0,
+        classificacao: c,
       });
     } catch (falha) {
       setErro(
@@ -178,6 +223,36 @@ export default function PreviaRh0034() {
           <p>
             <strong>Linhas com erro:</strong>{" "}
             {resultado.linhasComErro}
+          </p>
+
+          <h3>Triagem automática de participação</h3>
+          <p>
+            <strong>Truck/Toco/Bitruck — Categoria 6:</strong>{" "}
+            {resultado.classificacao.categoriaTruckToco}
+          </p>
+          <p>
+            <strong>Máquinas/Tratores — Categoria 8:</strong>{" "}
+            {resultado.classificacao.categoriaOperadores}
+          </p>
+          <p>
+            <strong>Não participantes:</strong>{" "}
+            {resultado.classificacao.naoParticipantes}
+          </p>
+          <p>
+            <strong>Pendentes de classificação:</strong>{" "}
+            {resultado.classificacao.pendentes}
+          </p>
+          <p>
+            <strong>Linhas repetidas consolidadas:</strong>{" "}
+            {resultado.linhasRepetidasConsolidadas}
+          </p>
+          <p>
+            <strong>Colaboradores com divergência:</strong>{" "}
+            {resultado.colaboradoresComDivergencia}
+          </p>
+          <p>
+            Classificação preliminar. Nenhuma categoria foi
+            gravada no cadastro ou liberada para o ranking.
           </p>
 
           {resultado.erros.length > 0 && (

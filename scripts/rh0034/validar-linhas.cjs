@@ -33,6 +33,24 @@ function dataISO(celula) {
     dia = valor.getUTCDate();
     mes = valor.getUTCMonth() + 1;
     ano = valor.getUTCFullYear();
+  } else if (typeof valor === "number") {
+    // Calendario 1900 do Excel: parte decimal representa horario.
+    if (
+      !Number.isFinite(valor) ||
+      valor < 61 ||
+      valor >= 100000
+    ) {
+      throw new Error("serial Excel invalido");
+    }
+
+    const serial = Math.floor(valor);
+    const data = new Date(
+      Date.UTC(1899, 11, 30) + serial * 86400000
+    );
+
+    dia = data.getUTCDate();
+    mes = data.getUTCMonth() + 1;
+    ano = data.getUTCFullYear();
   } else if (typeof valor === "string") {
     const s = valor.trim();
     let partes;
@@ -86,7 +104,6 @@ function validarLinhasRh0034(aba) {
 
   const registros = [];
   const erros = [];
-  const identificadores = new Set();
 
   for (
     let numero = mapa.linhaCabecalho + 1;
@@ -135,15 +152,6 @@ function validarLinhasRh0034(aba) {
       problemas.push(
         "Chapa numérica: conferir zeros à esquerda na origem"
       );
-    }
-
-    const chave = JSON.stringify([coligada, chapa]);
-
-    if (coligada && chapa) {
-      if (identificadores.has(chave)) {
-        problemas.push("Coligada + Chapa duplicadas");
-      }
-      identificadores.add(chave);
     }
 
     const datas = {};
@@ -221,12 +229,66 @@ function validarLinhasRh0034(aba) {
     });
   }
 
+  // A mesma pessoa pode aparecer por causa de Gestores diferentes.
+  // Somente dados funcionais identicos podem ser consolidados.
+  const grupos = new Map();
+
+  for (const registro of registros) {
+    const chave = JSON.stringify([
+      registro.coligada,
+      registro.chapa,
+    ]);
+
+    const grupo = grupos.get(chave) ?? [];
+    grupo.push(registro);
+    grupos.set(chave, grupo);
+  }
+
+  const consolidados = [];
+  let linhasRepetidasConsolidadas = 0;
+  let colaboradoresComDivergencia = 0;
+
+  for (const grupo of grupos.values()) {
+    if (grupo.length === 1) {
+      consolidados.push(grupo[0]);
+      continue;
+    }
+
+    const conteudo = registro => {
+      const { linha, ...dados } = registro;
+      return JSON.stringify(dados);
+    };
+
+    const referencia = conteudo(grupo[0]);
+
+    if (grupo.every(item => conteudo(item) === referencia)) {
+      consolidados.push(grupo[0]);
+      linhasRepetidasConsolidadas += grupo.length - 1;
+      continue;
+    }
+
+    colaboradoresComDivergencia++;
+
+    for (const item of grupo) {
+      erros.push({
+        linha: item.linha,
+        problemas: [
+          "Coligada + Chapa repetidas com dados funcionais divergentes",
+        ],
+      });
+    }
+  }
+
+  erros.sort((a, b) => a.linha - b.linha);
+
   return {
     aba: mapa.aba,
     linhaCabecalho: mapa.linhaCabecalho,
-    linhasValidas: registros.length,
+    linhasValidas: consolidados.length,
     linhasComErro: erros.length,
-    registros,
+    linhasRepetidasConsolidadas,
+    colaboradoresComDivergencia,
+    registros: consolidados,
     erros,
     prontoParaGravar: false,
   };
