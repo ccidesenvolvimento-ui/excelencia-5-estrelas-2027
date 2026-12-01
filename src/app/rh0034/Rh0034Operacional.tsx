@@ -1,0 +1,297 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Cabecalho, BlocoTitulo } from "@/components/Elementos";
+
+type Colaborador = {
+  id: string;
+  nome: string;
+  matricula: string;
+  filial_id: string;
+  funcao: string | null;
+  situacao_rh: string | null;
+  categoria_id: string | null;
+};
+
+export default function Rh0034Operacional() {
+  const [dados, setDados] = useState<Colaborador[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState("");
+  const [busca, setBusca] = useState("");
+  const [filial, setFilial] = useState("");
+  const [pagina, setPagina] = useState(1);
+  const [total, setTotal] = useState<number | null>(null);
+  const [totalPaginas, setTotalPaginas] = useState<number | null>(null);
+
+  useEffect(() => {
+    const controlador = new AbortController();
+
+    setCarregando(true);
+    setErro("");
+    setDados([]);
+
+    async function consultar() {
+      try {
+        const resposta = await fetch(
+          `/api/corporativo/colaboradores?pagina=${pagina}`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controlador.signal,
+          }
+        );
+
+        if (!resposta.ok) {
+          if (resposta.status === 401) {
+            throw new Error("Sessão expirada. Faça login novamente.");
+          }
+          if (resposta.status === 403) {
+            throw new Error(
+              "Seu usuário não possui permissão para consultar a RH0034."
+            );
+          }
+          throw new Error(
+            "Não foi possível consultar os colaboradores."
+          );
+        }
+
+        const resultado: unknown = await resposta.json();
+
+        if (
+          !resultado ||
+          typeof resultado !== "object" ||
+          !("colaboradores" in resultado) ||
+          !Array.isArray(resultado.colaboradores)
+        ) {
+          throw new Error("Resposta inesperada do servidor.");
+        }
+
+        const registros = resultado.colaboradores as Colaborador[];
+
+        if (!registros.every(
+          item => item &&
+            typeof item.id === "string" &&
+            typeof item.nome === "string" &&
+            typeof item.matricula === "string" &&
+            typeof item.filial_id === "string"
+        )) {
+          throw new Error("Dados retornados em formato inesperado.");
+        }
+
+        const paginaRecebida =
+          "pagina" in resultado ? resultado.pagina : undefined;
+
+        if (
+          typeof paginaRecebida !== "number" ||
+          !Number.isSafeInteger(paginaRecebida) ||
+          paginaRecebida !== pagina
+        ) {
+          throw new Error("Página inesperada na resposta.");
+        }
+
+        const meta = resultado as {
+          total?: unknown;
+          totalPaginas?: unknown;
+        };
+
+        if (
+          meta.total !== null &&
+          (!Number.isSafeInteger(meta.total) ||
+            (meta.total as number) < 0)
+        ) {
+          throw new Error("Total inválido na resposta.");
+        }
+
+        if (
+          meta.totalPaginas !== null &&
+          (!Number.isSafeInteger(meta.totalPaginas) ||
+            (meta.totalPaginas as number) < 0)
+        ) {
+          throw new Error("Paginação inválida na resposta.");
+        }
+
+        if (!controlador.signal.aborted) {
+          setDados(registros);
+          setTotal(meta.total as number | null);
+          setTotalPaginas(meta.totalPaginas as number | null);
+        }
+      } catch (falha) {
+        if (!controlador.signal.aborted) {
+          setErro(
+            falha instanceof Error
+              ? falha.message
+              : "Falha na consulta."
+          );
+        }
+      } finally {
+        if (!controlador.signal.aborted) {
+          setCarregando(false);
+        }
+      }
+    }
+
+    void consultar();
+
+    return () => controlador.abort();
+  }, [pagina]);
+
+  const filiais = useMemo(
+    () => [...new Set(dados.map(p => p.filial_id))].sort(),
+    [dados]
+  );
+
+  const exibidos = useMemo(() => dados.filter(p => {
+    const termo = `${p.nome} ${p.matricula} ${p.funcao ?? ""}`
+      .toLocaleLowerCase("pt-BR");
+
+    return termo.includes(busca.toLocaleLowerCase("pt-BR")) &&
+      (!filial || p.filial_id === filial);
+  }), [dados, busca, filial]);
+
+  return (
+    <main className="rh0034-fase6">
+      <Cabecalho
+        tag="CADASTRO CORPORATIVO / RH0034"
+        titulo="Colaboradores"
+        descricao="Consulta autenticada aos registros disponíveis nas filiais autorizadas para seu usuário."
+      />
+
+      <div className="mod-grid-estatisticas">
+        <div className="mod-estatistica">
+          <small>Registros retornados</small>
+          <strong>{carregando ? "—" : erro ? "—" : dados.length}</strong>
+          <span>Registros disponíveis nesta página</span>
+        </div>
+        <div className="mod-estatistica">
+          <small>Filiais na consulta</small>
+          <strong>{carregando ? "—" : erro ? "—" : filiais.length}</strong>
+          <span>Filiais identificadas nesta página</span>
+        </div>
+      </div>
+
+      <section className="painel">
+        <BlocoTitulo
+          superior="CADASTRO / CONSULTA"
+          titulo="Consulta de colaboradores"
+          descricao="Pesquisa e filtros aplicados à página atual. Alterações e importações exigem validação e auditoria."
+        />
+
+        {carregando && (
+          <p role="status">Consultando colaboradores...</p>
+        )}
+
+        {erro && (
+          <p role="alert">{erro}</p>
+        )}
+
+        {!carregando && !erro && (
+          <>
+            <div className="controles">
+              <div className="campo">
+                <label htmlFor="rh-operacional-busca">
+                  Pesquisar colaborador
+                </label>
+                <input
+                  id="rh-operacional-busca"
+                  type="search"
+                  value={busca}
+                  onChange={e => setBusca(e.target.value)}
+                  placeholder="Nome, matrícula ou função"
+                />
+              </div>
+
+              <div className="campo">
+                <label htmlFor="rh-operacional-filial">Filial</label>
+                <select
+                  id="rh-operacional-filial"
+                  value={filial}
+                  onChange={e => setFilial(e.target.value)}
+                >
+                  <option value="">Todas as filiais autorizadas</option>
+                  {filiais.map(id => (
+                    <option key={id} value={id}>{id}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <p role="status">
+              Página {pagina}
+              {totalPaginas !== null ? ` de ${totalPaginas || 1}` : ""}
+              {" · "}
+              {total !== null ? `${total} registro(s) no total autorizado` : "Total indisponível"}
+              {" · "}
+              {exibidos.length} registro(s) exibido(s) após os filtros locais.
+            </p>
+
+            <div className="tabela-scroll">
+              <table className="tabela">
+                <thead>
+                  <tr>
+                    <th>Nome</th>
+                    <th>Matrícula</th>
+                    <th>Filial</th>
+                    <th>Função</th>
+                    <th>Situação RH</th>
+                    <th>Categoria</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {exibidos.map(p => (
+                    <tr key={p.id}>
+                      <td><strong>{p.nome}</strong></td>
+                      <td>{p.matricula}</td>
+                      <td>{p.filial_id}</td>
+                      <td>{p.funcao ?? "Não informada"}</td>
+                      <td>{p.situacao_rh ?? "Sem dados"}</td>
+                      <td>{p.categoria_id ?? "Pendente"}</td>
+                    </tr>
+                  ))}
+                  {exibidos.length === 0 && (
+                    <tr>
+                      <td colSpan={6}>
+                        Nenhum colaborador encontrado nesta seleção.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="controles">
+              <button
+                className="botao botao-secundario"
+                type="button"
+                disabled={pagina <= 1}
+                onClick={() => {
+                  setPagina(p => Math.max(1, p - 1));
+                  setBusca("");
+                  setFilial("");
+                }}
+              >
+                Página anterior
+              </button>
+
+              <button
+                className="botao botao-secundario"
+                type="button"
+                disabled={
+                  totalPaginas === null ||
+                  pagina >= totalPaginas
+                }
+                onClick={() => {
+                  setPagina(p => p + 1);
+                  setBusca("");
+                  setFilial("");
+                }}
+              >
+                Próxima página
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    </main>
+  );
+}
