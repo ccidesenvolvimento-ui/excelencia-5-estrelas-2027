@@ -104,6 +104,7 @@ function validarLinhasRh0034(aba) {
 
   const registros = [];
   const erros = [];
+  const chavesComLinhasInvalidas = new Set();
 
   for (
     let numero = mapa.linhaCabecalho + 1;
@@ -207,6 +208,12 @@ function validarLinhasRh0034(aba) {
     }
 
     if (problemas.length) {
+      if (coligada && chapa) {
+        chavesComLinhasInvalidas.add(
+          JSON.stringify([coligada, chapa])
+        );
+      }
+
       erros.push({
         linha: numero,
         problemas,
@@ -248,7 +255,22 @@ function validarLinhasRh0034(aba) {
   let linhasRepetidasConsolidadas = 0;
   let colaboradoresComDivergencia = 0;
 
-  for (const grupo of grupos.values()) {
+  for (const [chave, grupo] of grupos.entries()) {
+    if (chavesComLinhasInvalidas.has(chave)) {
+      colaboradoresComDivergencia++;
+
+      for (const item of grupo) {
+        erros.push({
+          linha: item.linha,
+          problemas: [
+            "Mesmo colaborador possui outra linha inválida no lote",
+          ],
+        });
+      }
+
+      continue;
+    }
+
     if (grupo.length === 1) {
       consolidados.push(grupo[0]);
       continue;
