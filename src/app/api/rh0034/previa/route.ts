@@ -34,6 +34,17 @@ type ResultadoPrevia = {
   };
   linhasRepetidasConsolidadas: number;
   colaboradoresComDivergencia: number;
+  registros: Array<{
+    linha: number;
+    coligada: string;
+    filial: string;
+    chapa: string;
+    nome: string;
+    funcao: string;
+    cargo: string;
+    secao: string;
+    situacao: string;
+  }>;
 };
 
 function responder(
@@ -174,6 +185,92 @@ export async function POST(request: NextRequest) {
       }, 422);
     }
 
+    // As consultas usam exclusivamente a sessao autenticada.
+    // O RLS continua limitando as filiais visiveis.
+    const {
+      carregarCatalogosCorporativosRh0034,
+    } = require("../../../../../scripts/rh0034/carregar-catalogos-corporativos.cjs") as {
+      carregarCatalogosCorporativosRh0034: (
+        cliente: unknown,
+        filiais: string[]
+      ) => Promise<{
+        empresas: Array<Record<string, unknown>>;
+        filiais: Array<Record<string, unknown>>;
+        colaboradores: Array<Record<string, unknown>>;
+        filiaisAutorizadas: string[];
+        paginasCompletas: boolean;
+        coberturaGlobalVerificada: boolean;
+        somenteLeitura: boolean;
+      }>;
+    };
+
+    const {
+      compararCadastroRh0034,
+    } = require("../../../../../scripts/rh0034/comparar-cadastro.cjs") as {
+      compararCadastroRh0034: (
+        registros: ResultadoPrevia["registros"],
+        empresas: Array<Record<string, unknown>>,
+        filiais: Array<Record<string, unknown>>,
+        colaboradores: Array<Record<string, unknown>>,
+        autorizadas: string[]
+      ) => {
+        totalAnalisado: number;
+        inclusoesConfirmadas: number;
+        inclusoesPotenciais: number;
+        atualizacoes: number;
+        semAlteracoes: number;
+        bloqueados: number;
+        conflitosManuais: number;
+        classificacoesManuaisCompativeis: number;
+        coberturaGlobalVerificada: boolean;
+        comparacaoConclusiva: boolean;
+        erros: Array<{
+          linha: number;
+          problemas: string[];
+        }>;
+        podeConfirmar: false;
+        gravacaoExecutada: false;
+      };
+    };
+
+    let comparacao;
+
+    try {
+      const catalogos =
+        await carregarCatalogosCorporativosRh0034(
+          supabase,
+          contexto.filiais
+        );
+
+      if (
+        catalogos.paginasCompletas !== true ||
+        catalogos.somenteLeitura !== true ||
+        catalogos.coberturaGlobalVerificada !== false
+      ) {
+        throw new Error("Cobertura de catalogo invalida.");
+      }
+
+      comparacao = compararCadastroRh0034(
+        resultado.registros,
+        catalogos.empresas,
+        catalogos.filiais,
+        catalogos.colaboradores,
+        catalogos.filiaisAutorizadas
+      );
+
+      if (
+        comparacao.totalAnalisado !== resultado.linhasValidas ||
+        comparacao.podeConfirmar !== false ||
+        comparacao.gravacaoExecutada !== false
+      ) {
+        throw new Error("Comparacao inconsistente.");
+      }
+    } catch {
+      return responder({
+        erro: "Não foi possível completar a comparação autorizada.",
+      }, 503);
+    }
+
     return responder({
       tipo: "rh0034",
       aba: resultado.aba,
@@ -186,6 +283,20 @@ export async function POST(request: NextRequest) {
       colaboradoresComDivergencia:
         resultado.colaboradoresComDivergencia,
       classificacao: resultado.classificacao,
+      comparacao: {
+        inclusoesConfirmadas: 0,
+        inclusoesPotenciais: comparacao.inclusoesPotenciais,
+        atualizacoes: comparacao.atualizacoes,
+        semAlteracoes: comparacao.semAlteracoes,
+        bloqueados: comparacao.bloqueados,
+        conflitosManuais: comparacao.conflitosManuais,
+        classificacoesManuaisCompativeis:
+          comparacao.classificacoesManuaisCompativeis,
+        coberturaGlobalVerificada: false,
+        comparacaoConclusiva:
+          comparacao.comparacaoConclusiva,
+        erros: comparacao.erros,
+      },
       erros: resultado.erros,
       podeConfirmar: false,
       gravacaoExecutada: false,

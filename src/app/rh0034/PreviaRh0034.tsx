@@ -21,6 +21,19 @@ type Classificacao = {
   gravacaoAutorizada: false;
 };
 
+type Comparacao = {
+  inclusoesConfirmadas: number;
+  inclusoesPotenciais: number;
+  atualizacoes: number;
+  semAlteracoes: number;
+  bloqueados: number;
+  conflitosManuais: number;
+  classificacoesManuaisCompativeis: number;
+  coberturaGlobalVerificada: false;
+  comparacaoConclusiva: boolean;
+  erros: ErroLinha[];
+};
+
 type Resultado = {
   aba: string;
   totalAnalisado: number;
@@ -30,6 +43,7 @@ type Resultado = {
   linhasRepetidasConsolidadas: number;
   colaboradoresComDivergencia: number;
   classificacao: Classificacao;
+  comparacao: Comparacao;
 };
 
 export default function PreviaRh0034() {
@@ -135,6 +149,50 @@ export default function PreviaRh0034() {
         throw new Error("Resumo de classificação inconsistente.");
       }
 
+      const comparacao = previa.comparacao;
+
+      if (
+        !comparacao ||
+        !Number.isSafeInteger(comparacao.inclusoesConfirmadas) ||
+        !Number.isSafeInteger(comparacao.inclusoesPotenciais) ||
+        !Number.isSafeInteger(comparacao.atualizacoes) ||
+        !Number.isSafeInteger(comparacao.semAlteracoes) ||
+        !Number.isSafeInteger(comparacao.bloqueados) ||
+        !Number.isSafeInteger(comparacao.conflitosManuais) ||
+        !Number.isSafeInteger(
+          comparacao.classificacoesManuaisCompativeis
+        ) ||
+        comparacao.inclusoesConfirmadas !== 0 ||
+        comparacao.inclusoesPotenciais < 0 ||
+        comparacao.atualizacoes < 0 ||
+        comparacao.semAlteracoes < 0 ||
+        comparacao.bloqueados < 0 ||
+        comparacao.conflitosManuais < 0 ||
+        comparacao.classificacoesManuaisCompativeis < 0 ||
+        comparacao.coberturaGlobalVerificada !== false ||
+        typeof comparacao.comparacaoConclusiva !== "boolean" ||
+        comparacao.comparacaoConclusiva !==
+          (comparacao.inclusoesPotenciais === 0) ||
+        !Array.isArray(comparacao.erros) ||
+        comparacao.inclusoesPotenciais +
+          comparacao.atualizacoes +
+          comparacao.semAlteracoes +
+          comparacao.bloqueados !== previa.linhasValidas ||
+        comparacao.conflitosManuais > comparacao.bloqueados ||
+        comparacao.erros.length !== comparacao.bloqueados ||
+        !comparacao.erros.every(
+          item =>
+            item &&
+            Number.isSafeInteger(item.linha) &&
+            Array.isArray(item.problemas) &&
+            item.problemas.every(
+              problema => typeof problema === "string"
+            )
+        )
+      ) {
+        throw new Error("Resumo da comparação inconsistente.");
+      }
+
       const erros = previa.erros.every(
         item =>
           item &&
@@ -160,6 +218,7 @@ export default function PreviaRh0034() {
         colaboradoresComDivergencia:
           previa.colaboradoresComDivergencia ?? 0,
         classificacao: c,
+        comparacao,
       });
     } catch (falha) {
       setErro(
@@ -254,6 +313,60 @@ export default function PreviaRh0034() {
             Classificação preliminar. Nenhuma categoria foi
             gravada no cadastro ou liberada para o ranking.
           </p>
+
+          <h3>Comparação com o cadastro existente</h3>
+          <p>
+            <strong>Inclusões potenciais:</strong>{" "}
+            {resultado.comparacao.inclusoesPotenciais}
+          </p>
+          <p>
+            <strong>Atualizações identificadas:</strong>{" "}
+            {resultado.comparacao.atualizacoes}
+          </p>
+          <p>
+            <strong>Registros sem alterações:</strong>{" "}
+            {resultado.comparacao.semAlteracoes}
+          </p>
+          <p>
+            <strong>Registros bloqueados:</strong>{" "}
+            {resultado.comparacao.bloqueados}
+          </p>
+          <p>
+            <strong>Conflitos com classificação manual:</strong>{" "}
+            {resultado.comparacao.conflitosManuais}
+          </p>
+          <p>
+            <strong>Classificações manuais compatíveis:</strong>{" "}
+            {resultado.comparacao.classificacoesManuaisCompativeis}
+          </p>
+          <p>
+            <strong>Inclusões confirmadas:</strong> 0
+          </p>
+          <p>
+            O cadastro foi comparado somente dentro do escopo
+            visível ao usuário. A inexistência global de
+            colaboradores não foi comprovada. Inclusões
+            potenciais exigem verificação adicional.
+          </p>
+
+          {resultado.comparacao.erros.length > 0 && (
+            <div>
+              <h3>Bloqueios na comparação</h3>
+              <ul>
+                {resultado.comparacao.erros
+                  .slice(0, 30)
+                  .map((item, indice) => (
+                    <li key={`comparacao-${item.linha}-${indice}`}>
+                      Linha {item.linha}:{" "}
+                      {item.problemas.join("; ")}
+                    </li>
+                  ))}
+              </ul>
+              {resultado.comparacao.erros.length > 30 && (
+                <p>Exibindo os primeiros 30 bloqueios.</p>
+              )}
+            </div>
+          )}
 
           {resultado.erros.length > 0 && (
             <div>
