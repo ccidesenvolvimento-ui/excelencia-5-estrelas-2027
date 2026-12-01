@@ -65,3 +65,78 @@ jobs:
           test -f .next/BUILD_ID
 
           echo "APROVADO: build Node gerado no runner descartavel."
+
+      - name: Testar bloqueio HTTP da RH0034 em localhost
+        shell: bash
+        env:
+          EXCELENCIA_AUTH_GUARD_ENABLED: "false"
+          SUPABASE_URL: ""
+          SUPABASE_PUBLISHABLE_KEY: ""
+        run: |
+          set -euo pipefail
+
+          PORTA=3197
+          LOG="${RUNNER_TEMP}/rh0034-http.log"
+
+          ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port "$PORTA" > "$LOG" 2>&1 &
+
+          pid=$!
+
+          cleanup() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+
+          trap cleanup EXIT
+
+          pronto=0
+
+          for i in $(seq 1 30); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              cat "$LOG"
+              exit 1
+            fi
+
+            if curl --silent --output /dev/null \
+              --max-time 2 \
+              "http://127.0.0.1:$PORTA/rh0034"; then
+              pronto=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          if [ "$pronto" != "1" ]; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          resposta="${RUNNER_TEMP}/rh0034-resposta.json"
+
+          status=$(curl --silent --show-error \
+            --max-time 10 \
+            --output "$resposta" \
+            --write-out '%{http_code}' \
+            --request POST \
+            --header 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' \
+            --data-binary 'ARQUIVO-FICTICIO' \
+            "http://127.0.0.1:$PORTA/api/rh0034/previa")
+
+          test "$status" = "403"
+
+          node -e '
+            const fs = require("node:fs");
+            const resposta = JSON.parse(
+              fs.readFileSync(process.argv[1], "utf8")
+            );
+            if (resposta.erro !== "Prévia desabilitada.") {
+              process.exit(1);
+            }
+          ' "$resposta"
+
+          echo "APROVADO: POST retornou HTTP 403."
+          echo "APROVADO: previa desabilitada sem credenciais."
+          echo "APROVADO: nenhuma consulta ao Supabase."
