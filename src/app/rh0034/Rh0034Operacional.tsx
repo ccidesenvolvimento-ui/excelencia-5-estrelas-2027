@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Cabecalho, BlocoTitulo } from "@/components/Elementos";
+import PreviaRh0034 from "./PreviaRh0034";
 
 type Colaborador = {
   id: string;
@@ -292,6 +293,7 @@ export default function Rh0034Operacional() {
           </>
         )}
       </section>
+      <PreviaRh0034 />
     </main>
   );
 }
