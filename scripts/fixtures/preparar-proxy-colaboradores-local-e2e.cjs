@@ -102,7 +102,7 @@ substituirExatamente(
     process.env.CI === "true" &&
     process.env.E5_E2E_LOCAL_ONLY === "true" &&
     process.env.SUPABASE_URL === "http://127.0.0.1:54321" &&
-    request.nextUrl.hostname === "127.0.0.1" &&
+    request.headers.get("host") === "127.0.0.1:3196" &&
     request.nextUrl.pathname === "/api/ci-login" &&
     request.method === "POST"
   ) {
