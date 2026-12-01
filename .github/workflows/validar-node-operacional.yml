@@ -1,0 +1,67 @@
+name: Validar Node operacional RH0034
+
+on:
+  push:
+    branches:
+      - feat/homologacao-node-funcional-20261201
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-operacional-rh0034
+  cancel-in-progress: true
+
+jobs:
+  validar-node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      EXCELENCIA_AUTH_GUARD_ENABLED: "true"
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Confirmar isolamento e rotas
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -z "${NEXT_PUBLIC_DEPLOY_TARGET:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          test -f src/proxy.ts
+          test -f src/app/api/corporativo/colaboradores/route.ts
+          test -f src/app/rh0034/Rh0034Operacional.tsx
+
+          echo "APROVADO: branch Node sem credenciais corporativas."
+
+      - name: Verificar TypeScript
+        run: npm run typecheck
+
+      - name: Compilar aplicacao Next Node
+        run: npm run build
+
+      - name: Confirmar artefato Node
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -d .next/server
+          test -f .next/BUILD_ID
+
+          echo "APROVADO: build Node gerado no runner descartavel."
