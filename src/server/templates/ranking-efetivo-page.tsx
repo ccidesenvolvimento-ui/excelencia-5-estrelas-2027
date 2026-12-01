@@ -18,7 +18,6 @@ export default function PreviaRankingNotasEfetivas(){
  const [exportando,setExportando]=useState<"pdf"|"xlsx"|"json"|null>(null);
  useEffect(()=>{
   let cancelado=false;
-  setCarregando(true);setErro("");setDados(null);
   fetch("/api/ranking-efetivo?mes="+mes,{credentials:"same-origin",cache:"no-store"})
    .then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.erro||"Consulta indisponível.");return data as Previa})
    .then(data=>{if(!cancelado){setDados(data);setCarregando(false)}})
@@ -48,7 +47,7 @@ export default function PreviaRankingNotasEfetivas(){
   </header>
   <section className="painel">
    <div className="campo"><label htmlFor="previa-mes">Competência em 2027</label>
-    <select id="previa-mes" value={mes} onChange={e=>setMes(Number(e.target.value))}>
+    <select id="previa-mes" value={mes} onChange={e=>{setCarregando(true);setErro("");setDados(null);setMes(Number(e.target.value));}}>
      {meses.map((m,i)=><option key={m} value={i}>{m}/2027</option>)}
     </select>
    </div>

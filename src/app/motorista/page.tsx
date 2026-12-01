@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo,useState,type FormEvent,type PointerEvent} from "react";
+import {useEffect,useMemo,useState,useSyncExternalStore,type FormEvent,type PointerEvent} from "react";
 import Link from "next/link";
 import {avaliacaoDaMatricula,buscarMotorista,normalizarMatricula,periodoDisponivel} from "@/lib/consulta-motorista";
 import {estrelas,formatarNota,meses,mesesPeriodo,periodos,pesos,rotuloEstrela,type Periodo,type Pessoa} from "@/lib/dados-demo";
@@ -10,6 +10,31 @@ type EventoInstalar=Event & {prompt:()=>Promise<void>;userChoice:Promise<{outcom
 type Plataforma="ios"|"android"|"outro";
 
 const base=process.env.NEXT_PUBLIC_BASE_PATH??"";
+
+const semAssinatura = () => () => {};
+
+function identificarPlataforma(): Plataforma {
+  const ua = navigator.userAgent;
+  return /iPhone|iPad|iPod/.test(ua)
+    ? "ios"
+    : /Android/.test(ua) ? "android" : "outro";
+}
+
+function verificarModoInstalado(): boolean {
+  return window.matchMedia("(display-mode: standalone)").matches ||
+    ("standalone" in navigator &&
+      (navigator as Navigator & {standalone?: boolean}).standalone === true);
+}
+
+function observarModoInstalado(atualizar: () => void) {
+  const media = window.matchMedia("(display-mode: standalone)");
+  media.addEventListener("change", atualizar);
+  window.addEventListener("appinstalled", atualizar);
+  return () => {
+    media.removeEventListener("change", atualizar);
+    window.removeEventListener("appinstalled", atualizar);
+  };
+}
 
 function Icone({nome,tamanho=20}:{nome:"estrela"|"trofeu"|"grafico"|"check"|"seguranca"|"voltar"|"celular"|"link";tamanho?:number}){
   const desenhos={
@@ -48,17 +73,20 @@ export default function PortalMotorista(){
  const [periodo,setPeriodo]=useState<Periodo>("mensal");
  const [mes,setMes]=useState(3);
  const [eventoInstalar,setEventoInstalar]=useState<EventoInstalar|null>(null);
- const [instalado,setInstalado]=useState(false);
- const [plataforma,setPlataforma]=useState<Plataforma>("outro");
+  const [instaladoPorEvento,setInstaladoPorEvento]=useState(false);
+  const plataforma=useSyncExternalStore(
+    semAssinatura,identificarPlataforma,()=> "outro" as Plataforma
+  );
+  const modoInstalado=useSyncExternalStore(
+    observarModoInstalado,verificarModoInstalado,()=>false
+  );
+  const instalado=instaladoPorEvento || modoInstalado;
  const [instrucoes,setInstrucoes]=useState(false);
  const [copiado,setCopiado]=useState(false);
 
  useEffect(()=>{
-   const ua=navigator.userAgent;
-   setPlataforma(/iPhone|iPad|iPod/.test(ua)?"ios":/Android/.test(ua)?"android":"outro");
-   setInstalado(window.matchMedia("(display-mode: standalone)").matches || ("standalone" in navigator && (navigator as Navigator & {standalone?:boolean}).standalone===true));
    const quandoInstalar=(event:Event)=>{event.preventDefault();setEventoInstalar(event as EventoInstalar)};
-   const quandoInstalado=()=>{setInstalado(true);setEventoInstalar(null);setInstrucoes(false)};
+   const quandoInstalado=()=>{setInstaladoPorEvento(true);setEventoInstalar(null);setInstrucoes(false)};
    window.addEventListener("beforeinstallprompt",quandoInstalar);
    window.addEventListener("appinstalled",quandoInstalado);
    if("serviceWorker" in navigator && (location.protocol==="https:"||location.hostname==="localhost")){
