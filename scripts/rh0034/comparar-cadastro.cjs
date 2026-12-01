@@ -99,6 +99,7 @@ function compararCadastroRh0034(
   }
 
   let inclusoes = 0;
+  let inclusoesPotenciais = 0;
   let atualizacoes = 0;
   let semAlteracoes = 0;
   let conflitosManuais = 0;
@@ -220,7 +221,9 @@ function compararCadastroRh0034(
     }
 
     if (!existente) {
-      inclusoes++;
+      // A RLS pode ocultar cadastros de outras filiais.
+      // Esta identificacao nao comprova ausencia global.
+      inclusoesPotenciais++;
       continue;
     }
 
@@ -250,6 +253,10 @@ function compararCadastroRh0034(
   return {
     totalAnalisado: registros.length,
     inclusoes,
+    inclusoesConfirmadas: 0,
+    inclusoesPotenciais,
+    coberturaGlobalVerificada: false,
+    comparacaoConclusiva: inclusoesPotenciais === 0,
     atualizacoes,
     semAlteracoes,
     bloqueados: erros.length,
