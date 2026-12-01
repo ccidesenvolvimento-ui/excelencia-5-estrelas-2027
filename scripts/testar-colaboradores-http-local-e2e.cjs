@@ -79,6 +79,33 @@ async function login(papel) {
     }
   );
 
+  if (resposta.status !== 200) {
+    let categoria = "resposta_nao_identificada";
+
+    try {
+      const dados = await resposta.json();
+
+      if (dados?.erro === "Autenticação necessária.") {
+        categoria = "bloqueio_do_proxy";
+      } else if (dados?.erro === "Credenciais inválidas") {
+        categoria = "falha_no_handler_de_login";
+      } else if (dados?.erro === "Recurso indisponível") {
+        categoria = "ambiente_local_nao_reconhecido";
+      } else if (dados?.erro === "Dados inválidos") {
+        categoria = "dados_de_login_rejeitados";
+      }
+    } catch {
+      categoria = "resposta_nao_json";
+    }
+
+    console.error(
+      "DIAGNOSTICO LOGIN HTTP:",
+      papel,
+      "status=" + resposta.status,
+      "categoria=" + categoria
+    );
+  }
+
   assert.equal(
     resposta.status,
     200,
