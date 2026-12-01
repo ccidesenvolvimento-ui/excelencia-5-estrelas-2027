@@ -140,3 +140,113 @@ jobs:
           echo "APROVADO: POST retornou HTTP 403."
           echo "APROVADO: previa desabilitada sem credenciais."
           echo "APROVADO: nenhuma consulta ao Supabase."
+
+      - name: Testar HTTP RH0034 com sessao ficticia
+        shell: bash
+        env:
+          CI: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+          EXCELENCIA_AUTH_GUARD_ENABLED: "true"
+          EXCELENCIA_RH0034_TESTE_FICTICIO: "1"
+          EXCELENCIA_RH0034_HTTP_PORTA: "3196"
+          SUPABASE_URL: ""
+          SUPABASE_PUBLISHABLE_KEY: ""
+          SUPABASE_SERVICE_ROLE_KEY: ""
+        run: |
+          set -euo pipefail
+
+          SESSAO="src/lib/supabase/sessao-servidor.ts"
+          PROXY="src/proxy.ts"
+
+          cp "$SESSAO" "${RUNNER_TEMP}/rh0034-sessao-original.ts"
+          cp "$PROXY" "${RUNNER_TEMP}/rh0034-proxy-original.ts"
+
+          servidor=""
+
+          cleanup() {
+            if [ -n "$servidor" ]; then
+              kill "$servidor" 2>/dev/null || true
+              wait "$servidor" 2>/dev/null || true
+            fi
+
+            cp "${RUNNER_TEMP}/rh0034-sessao-original.ts" "$SESSAO"
+            cp "${RUNNER_TEMP}/rh0034-proxy-original.ts" "$PROXY"
+          }
+
+          trap cleanup EXIT
+
+          # Substituicoes SOMENTE no checkout descartavel.
+          cp scripts/fixtures/sessao-rh0034-ficticia.ts "$SESSAO"
+
+          # Bypass EXCLUSIVO do proxy durante o teste do handler.
+          # O proxy real ja foi compilado e testado antes desta etapa.
+          cat > "$PROXY" <<'TS'
+          import { NextResponse } from "next/server";
+          import type { NextRequest } from "next/server";
+
+          export function proxy(_request: NextRequest) {
+            if (
+              process.env.CI !== "true" ||
+              process.env.EXCELENCIA_RH0034_TESTE_FICTICIO !== "1"
+            ) {
+              return NextResponse.json(
+                { erro: "Ambiente de teste indisponivel." },
+                { status: 403 }
+              );
+            }
+
+            return NextResponse.next();
+          }
+
+          export const config = {
+            matcher: ["/((?!_next/static|_next/image).*)"],
+          };
+          TS
+
+          echo "Compilando handler com sessao ficticia..."
+
+          npm run typecheck
+          npm run build
+
+          LOG="${RUNNER_TEMP}/rh0034-http-ficticio.log"
+
+          ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port 3196 > "$LOG" 2>&1 &
+
+          servidor=$!
+
+          pronto=0
+
+          for i in $(seq 1 45); do
+            if ! kill -0 "$servidor" 2>/dev/null; then
+              cat "$LOG"
+              exit 1
+            fi
+
+            if curl --silent --fail \
+              --max-time 2 \
+              --output /dev/null \
+              http://127.0.0.1:3196/login; then
+              pronto=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          if [ "$pronto" != "1" ]; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          echo "Executando cinco cenarios HTTP ficticios..."
+
+          if ! node scripts/testar-rh0034-http-ficticio.cjs; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          echo "APROVADO: handler RH0034 testado por HTTP."
+          echo "APROVADO: nenhuma credencial ou banco real utilizado."
+          echo "APROVADO: nenhum deploy realizado."
