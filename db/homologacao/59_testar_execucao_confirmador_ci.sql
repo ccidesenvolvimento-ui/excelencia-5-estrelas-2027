@@ -560,8 +560,15 @@ BEGIN
 
     RAISE EXCEPTION 'Reutilizacao aceita';
 
-  EXCEPTION WHEN unique_violation THEN
-    RAISE NOTICE 'APROVADO: reutilizacao bloqueada';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM IS DISTINCT FROM
+      'Preparacao indisponivel'
+    THEN
+      RAISE;
+    END IF;
+
+    RAISE NOTICE
+      'APROVADO: reutilizacao bloqueada pela RLS';
   END;
 
   IF current_user <> 'excelencia5_app' THEN
