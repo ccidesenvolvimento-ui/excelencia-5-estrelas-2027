@@ -122,6 +122,22 @@ jobs:
             docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 < "$sql"
           done
 
+          echo "Testando consumo unico de envelopes no PostgreSQL descartavel..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db \
+            psql -X -U excelencia5_app -d excelencia5_homologacao \
+            -v ON_ERROR_STOP=1 \
+            -c "SET excelencia.ci_descartavel = 'true'" \
+            -f /dev/stdin \
+            < db/homologacao/45_prototipo_consumo_unico_envelopes.sql
+
+          echo "APROVADO: consumo unico e rollback no banco descartavel."
+
           echo "Executando concorrencia de notas no CI..."
           bash scripts/testar-concorrencia-notas-ci.sh
           echo "APROVADO: RLS, RPC e concorrencia de notas."
