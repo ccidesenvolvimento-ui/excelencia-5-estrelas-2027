@@ -72,6 +72,7 @@ jobs:
           node scripts/testar-revalidacao-reenvio-notas.cjs
           node scripts/testar-reenvio-xlsx-real-notas.cjs
           node scripts/testar-envelope-temporal-notas.cjs
+          node scripts/testar-envelope-reenvio-notas.cjs
           node scripts/testar-bloqueio-confirmacao-notas.cjs
           node scripts/testar-contrato-confirmacao-notas.cjs
 
