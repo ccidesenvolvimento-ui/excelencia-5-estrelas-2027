@@ -64,6 +64,7 @@ jobs:
           node scripts/testar-carregamento-historico-categorias.cjs
           node scripts/testar-integracao-historica-notas.cjs
           node scripts/testar-preparacao-confirmacao-notas.cjs
+          node scripts/testar-arquivo-confirmacao-notas.cjs
           node scripts/testar-bloqueio-confirmacao-notas.cjs
 
       - name: Compilar aplicacao Next Node
