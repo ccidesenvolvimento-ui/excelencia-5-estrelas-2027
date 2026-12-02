@@ -192,7 +192,7 @@ $$;
 
 REVOKE ALL ON FUNCTION
   public.confirmar_preparacao_notas_interna(
-    text,jsonb,text,text,text,text,text
+    text,text,jsonb,text,text,text,text
   )
 FROM PUBLIC, anon, authenticated;
 
