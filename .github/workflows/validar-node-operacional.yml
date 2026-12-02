@@ -213,6 +213,21 @@ jobs:
 
           echo "APROVADO: registro interno de preparacoes."
 
+          echo "Testando papel restrito de preparacoes no CI..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/53_papel_preparador_ci.sql
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/54_testar_papel_preparador_ci.sql
+
+          echo "APROVADO: papel interno com privilegios minimos."
+
           echo "Testando atomicidade de preparacoes e notas..."
 
           test "${GITHUB_ACTIONS:-}" = "true"
