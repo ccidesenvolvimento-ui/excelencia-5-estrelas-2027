@@ -248,12 +248,15 @@ export async function POST(request: NextRequest) {
         filiais: Array<Record<string, unknown>>,
         colaboradores: Array<Record<string, unknown>>,
         categorias: Array<Record<string, unknown>>,
-        autorizadas: string[]
+        autorizadas: string[],
+        opcoes?: { usarHistorico: boolean }
       ) => {
         total: number;
         conciliados: number;
         bloqueados: number;
         registros: Array<{
+          linha: number;
+          segmento: string;
           colaboradorId: string;
           filialId: string;
           competencia: string;
@@ -310,8 +313,113 @@ export async function POST(request: NextRequest) {
         catalogos.filiais,
         catalogos.colaboradores,
         categorias,
-        catalogos.filiaisAutorizadas
+        catalogos.filiaisAutorizadas,
+        { usarHistorico: true }
       );
+
+      // A categoria vigente na competência prevalece sobre
+      // categoria_id atual. Ausência ou ambiguidade bloqueiam.
+      if (conciliacao.registros.length > 0) {
+        const {
+          carregarHistoricoCategorias,
+        } = require("../../../../../../scripts/importacoes/carregar-historico-categorias.cjs") as {
+          carregarHistoricoCategorias: (
+            cliente: unknown,
+            ids: string[]
+          ) => Promise<{
+            registros: Array<Record<string, unknown>>;
+            paginasCompletas: boolean;
+            somenteLeitura: boolean;
+            coberturaGlobalVerificada: false;
+            gravacaoExecutada: false;
+          }>;
+        };
+
+        const {
+          validarCategoriasHistoricas,
+        } = require("../../../../../../scripts/importacoes/validar-categorias-historicas.cjs") as {
+          validarCategoriasHistoricas: (
+            registros: typeof conciliacao.registros,
+            historicos: Array<Record<string, unknown>>,
+            categorias: Array<Record<string, unknown>>
+          ) => {
+            total: number;
+            aprovados: number;
+            bloqueados: number;
+            erros: Array<{
+              linha: number;
+              problemas: string[];
+            }>;
+            somenteLeitura: true;
+            podeGravar: false;
+            gravacaoExecutada: false;
+          };
+        };
+
+        const ids = [
+          ...new Set(conciliacao.registros.map(
+            registro => registro.colaboradorId
+          )),
+        ];
+
+        const historicos = await carregarHistoricoCategorias(
+          cliente,
+          ids
+        );
+
+        if (
+          historicos.paginasCompletas !== true ||
+          historicos.somenteLeitura !== true ||
+          historicos.coberturaGlobalVerificada !== false ||
+          historicos.gravacaoExecutada !== false
+        ) {
+          throw new Error("Histórico incompleto.");
+        }
+
+        const validacao = validarCategoriasHistoricas(
+          conciliacao.registros,
+          historicos.registros,
+          categorias
+        );
+
+        if (
+          validacao.total !== conciliacao.registros.length ||
+          validacao.aprovados + validacao.bloqueados !==
+            validacao.total ||
+          validacao.somenteLeitura !== true ||
+          validacao.podeGravar !== false ||
+          validacao.gravacaoExecutada !== false
+        ) {
+          throw new Error("Validação histórica inconsistente.");
+        }
+
+        const linhasBloqueadas = new Set(
+          validacao.erros.map(erro => erro.linha)
+        );
+
+        const registrosAprovados =
+          conciliacao.registros.filter(
+            registro => !linhasBloqueadas.has(registro.linha)
+          );
+
+        if (
+          registrosAprovados.length !== validacao.aprovados
+        ) {
+          throw new Error("Linhas históricas inconsistentes.");
+        }
+
+        conciliacao = {
+          ...conciliacao,
+          conciliados: registrosAprovados.length,
+          bloqueados:
+            conciliacao.bloqueados + validacao.bloqueados,
+          registros: registrosAprovados,
+          erros: [
+            ...conciliacao.erros,
+            ...validacao.erros,
+          ],
+        };
+      }
 
       if (
         conciliacao.total !== resultado.validos ||
@@ -468,7 +576,7 @@ export async function POST(request: NextRequest) {
       podeConfirmar: false,
       gravacaoExecutada: false,
       aviso:
-        "Prévia restrita às filiais autorizadas. Novas notas são apenas potenciais; RLS não comprova ausência global. Histórico de categorias e autorização transacional ainda pendentes.",
+        "Prévia restrita às filiais autorizadas. Novas notas são apenas potenciais; RLS não comprova ausência global. Histórico de categorias validado apenas no escopo visível; confirmação transacional ainda pendente.",
     }, 200);
   } catch {
     return resposta({

@@ -25,7 +25,9 @@ const pessoas: Linha[] = [1, 2, 3].map(n => ({
   funcao: "Motorista",
   secao: "OPERACAO FICTICIA",
   situacao_rh: "ATIVO",
-  categoria_id: 1,
+  // A primeira pessoa mudou de categoria.
+  // Janeiro ainda pertence à categoria Florestal.
+  categoria_id: n === 1 ? 2 : 1,
   participa_programa: true,
   categorizacao_status: "manual",
 }));
@@ -70,6 +72,14 @@ const tabelas: Record<string, Linha[]> = {
   }],
   colaboradores: pessoas,
   categorias,
+  historico_categorias: pessoas.map((pessoa, i) => ({
+    id: idPessoa(i + 201),
+    colaborador_id: pessoa.id,
+    categoria_id: 1,
+    origem: "manual",
+    competencia_inicio: "2027-01-01",
+    competencia_fim: null,
+  })),
   notas_mensais: [
     {
       id: idPessoa(101),

@@ -15,7 +15,8 @@ function conciliarNotas(
   filiais,
   colaboradores,
   categorias,
-  filiaisAutorizadas
+  filiaisAutorizadas,
+  opcoes = {}
 ) {
   if (
     !Array.isArray(registros) ||
@@ -168,9 +169,14 @@ function conciliarNotas(
       ? categoriasPorId.get(pessoa.categoria_id)
       : null;
 
-    if (pessoa && !categoria) {
+    if (
+      opcoes.usarHistorico !== true &&
+      pessoa &&
+      !categoria
+    ) {
       problemas.push("Categoria nao definida no cadastro.");
     } else if (
+      opcoes.usarHistorico !== true &&
       categoria &&
       normalizar(categoria.nome) !== normalizar(registro.segmento)
     ) {
@@ -198,6 +204,8 @@ function conciliarNotas(
     }
 
     conciliados.push({
+      linha: registro.linha,
+      segmento: registro.segmento,
       colaboradorId: pessoa.id,
       filialId: filial.id,
       competencia: registro.competencia,

@@ -60,6 +60,9 @@ jobs:
           node scripts/testar-conciliacao-notas.cjs
           node scripts/testar-comparacao-notas-existentes.cjs
           node scripts/testar-carregamento-notas-existentes.cjs
+          node scripts/testar-categorias-historicas.cjs
+          node scripts/testar-carregamento-historico-categorias.cjs
+          node scripts/testar-integracao-historica-notas.cjs
 
       - name: Compilar aplicacao Next Node
         run: npm run build
