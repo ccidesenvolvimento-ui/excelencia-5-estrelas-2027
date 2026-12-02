@@ -198,7 +198,15 @@ export async function proxy(request: NextRequest) {
         caminhoApi === "/api/rh0034/previa" &&
         request.method === "POST";
 
-      if (!leituraColaboradores && !previaRh0034) {
+      const confirmarRh0034 =
+        caminhoApi === "/api/rh0034/confirmar" &&
+        request.method === "POST";
+
+      if (
+        !leituraColaboradores &&
+        !previaRh0034 &&
+        !confirmarRh0034
+      ) {
         return finalizarComCookies(
           acessoCorporativoNegado(
             request,

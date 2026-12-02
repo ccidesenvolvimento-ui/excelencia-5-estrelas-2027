@@ -212,13 +212,48 @@ export async function criarClienteAutenticadoServidor():
       },
     },
     async rpc(nome: string, args?: Record<string, unknown>) {
-      if (
-        nome !== "pode_importar_tipo" ||
-        args?.p_tipo !== "rh0034"
-      ) {
-        throw new Error("RPC nao prevista na fixture.");
+      if (nome === "pode_importar_tipo") {
+        if (args?.p_tipo !== "rh0034") {
+          throw new Error("Tipo RPC invalido.");
+        }
+        return resultado(papel === "admin");
       }
-      return resultado(papel === "admin");
+
+      if (nome === "confirmar_importacao_rh0034") {
+        if (papel !== "admin") {
+          return { data: null, error: { message: "Negado" } };
+        }
+
+        const registros = args?.p_registros;
+
+        if (
+          !Array.isArray(registros) ||
+          registros.length !== 2 ||
+          registros.some(r =>
+            !r ||
+            typeof r !== "object" ||
+            typeof r.chapa !== "string"
+          ) ||
+          registros[0].chapa !== "001" ||
+          registros[1].chapa !== "003" ||
+          typeof args?.p_sha256 !== "string" ||
+          !/^[a-f0-9]{64}$/.test(args.p_sha256) ||
+          args?.p_arquivo_nome !== "RH0034.xlsx"
+        ) {
+          throw new Error("Contrato da confirmacao invalido.");
+        }
+
+        // Simulacao SEM escrita: uma inclusao e um existente.
+        return resultado({
+          importacaoId: "71000000-0000-4000-8000-000000000099",
+          inseridos: 1,
+          atualizados: 0,
+          inalterados: 1,
+          gravacaoExecutada: true,
+        });
+      }
+
+      throw new Error("RPC nao prevista na fixture.");
     },
     from(tabela: string) {
       return consulta(tabela, papel);

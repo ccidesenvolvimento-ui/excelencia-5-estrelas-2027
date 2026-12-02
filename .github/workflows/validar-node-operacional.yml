@@ -182,6 +182,7 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           EXCELENCIA_AUTH_GUARD_ENABLED: "true"
           EXCELENCIA_RH0034_TESTE_FICTICIO: "1"
+          EXCELENCIA_RH0034_CONFIRMACAO_ENABLED: "true"
           EXCELENCIA_RH0034_HTTP_PORTA: "3196"
           SUPABASE_URL: ""
           SUPABASE_PUBLISHABLE_KEY: ""
@@ -277,6 +278,13 @@ jobs:
           echo "Executando cinco cenarios HTTP ficticios..."
 
           if ! node scripts/testar-rh0034-http-ficticio.cjs; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          echo "Validando API de confirmacao com dados ficticios..."
+
+          if ! node scripts/testar-confirmacao-rh0034-http-ficticio.cjs; then
             cat "$LOG"
             exit 1
           fi
