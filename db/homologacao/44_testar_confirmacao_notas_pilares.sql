@@ -287,7 +287,7 @@ BEGIN
         'segmento','Sucro','nota',80,
         'fonteDirigibilidade',NULL
       )),
-      'categoria-errada.xlsx',repeat('c',64)
+      'categoria-errada.xlsx',repeat('5',64)
     );
     RAISE EXCEPTION 'Categoria divergente aceita';
   EXCEPTION WHEN check_violation THEN NULL;
