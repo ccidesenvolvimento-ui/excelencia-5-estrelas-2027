@@ -138,6 +138,24 @@ jobs:
 
           echo "APROVADO: consumo unico e rollback no banco descartavel."
 
+          echo "Testando persistencia de preparacoes no PostgreSQL descartavel..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db \
+            psql -X -U excelencia5_app -d excelencia5_homologacao \
+            -v ON_ERROR_STOP=1 \
+            -c "SET excelencia.ci_descartavel = 'true'" \
+            -f /dev/stdin \
+            < db/homologacao/46_modelo_persistencia_preparacoes.sql
+
+          echo "APROVADO: prototipo de persistencia e consumo unico."
+
           echo "Executando concorrencia de notas no CI..."
           bash scripts/testar-concorrencia-notas-ci.sh
           echo "Testando concorrencia de envelopes no CI..."
