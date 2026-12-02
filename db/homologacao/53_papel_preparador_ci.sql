@@ -25,11 +25,6 @@ TO excelencia_notas_preparador_ci;
 GRANT INSERT ON TABLE public.preparacoes_notas
 TO excelencia_notas_preparador_ci;
 
--- Necessario apenas para RETURNING identificador.
-GRANT SELECT (identificador)
-ON TABLE public.preparacoes_notas
-TO excelencia_notas_preparador_ci;
-
 GRANT EXECUTE ON FUNCTION
   public.registrar_preparacao_notas_interna(jsonb)
 TO excelencia_notas_preparador_ci;

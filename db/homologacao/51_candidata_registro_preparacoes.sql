@@ -21,8 +21,6 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-DECLARE
-  v_identificador text;
 BEGIN
   IF p_registro IS NULL
      OR pg_catalog.jsonb_typeof(p_registro)
@@ -70,11 +68,11 @@ BEGIN
     (p_registro->>'quantidade')::integer,
     (p_registro->>'criado_em')::timestamptz,
     (p_registro->>'expira_em')::timestamptz
-  )
-  RETURNING identificador::text
-  INTO v_identificador;
+  );
 
-  RETURN v_identificador;
+  -- O INSERT precisa ter sucesso antes do retorno.
+  -- Evita SELECT e politica RLS de leitura.
+  RETURN p_registro->>'identificador';
 END;
 $$;
 
