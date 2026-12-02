@@ -9,6 +9,10 @@ import {
   verificarUsuarioSupabase,
 } from "@/lib/supabase/sessao-servidor";
 
+import {
+  persistirPreparacaoServidor,
+} from "@/lib/supabase/persistencia-preparacao-servidor";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -313,6 +317,45 @@ export async function POST(request: NextRequest) {
         verificacao.gravacaoExecutada !== false
       ) {
         throw new Error("Integridade inconsistente.");
+      }
+
+      // Persistencia candidata: somente CI descartavel.
+      // A identidade vem da sessao verificada.
+      // Nunca aceitar envelope ou vinculo do navegador.
+      if (
+        process.env.EXCELENCIA_NOTAS_PERSISTENCIA_CI === "true"
+      ) {
+        try {
+          const persistencia =
+            await persistirPreparacaoServidor({
+              vinculo,
+              usuarioId: usuario.id,
+              chave,
+            });
+
+          return responder({
+            tipo,
+            quantidade: resultado.quantidade,
+            novasPotenciais: resultado.novasPotenciais,
+            sha256: resultado.sha256,
+            integridadeLocalVerificada: true,
+            coberturaGlobalVerificada: false,
+            necessitaRevalidacaoTransacional: true,
+            preparacaoId: persistencia.identificador,
+            expiraEm: persistencia.expiraEm,
+            persistenciaConfirmada: true,
+            podeConfirmar: false,
+            gravacaoExecutada: false,
+            aviso:
+              "Preparação registrada. Confirmação permanece desabilitada.",
+          }, 200);
+        } catch {
+          return responder({
+            erro: "Persistência da preparação indisponível.",
+            podeConfirmar: false,
+            gravacaoExecutada: false,
+          }, 503);
+        }
       }
 
       // O vinculo e verificado apenas no servidor.

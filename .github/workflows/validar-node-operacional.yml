@@ -594,7 +594,22 @@ jobs:
           servidor=""
           servidor_sem_chave=""
 
+          banco_persistencia_iniciado=0
+          servidor_persistencia=""
+
           cleanup() {
+
+            if [ -n "$servidor_persistencia" ]; then
+              kill "$servidor_persistencia" 2>/dev/null || true
+              wait "$servidor_persistencia" 2>/dev/null || true
+            fi
+
+            if [ "$banco_persistencia_iniciado" = "1" ]; then
+              docker compose --env-file .env.homologacao -f compose.homologacao.yml down --volumes --remove-orphans || true
+              rm -f .env.homologacao
+            fi
+
+            rm -f "${RUNNER_TEMP}/notas-persistencia-evidencia.json"
             if [ -n "$servidor_sem_chave" ]; then
               kill "$servidor_sem_chave" 2>/dev/null || true
               wait "$servidor_sem_chave" 2>/dev/null || true
@@ -738,6 +753,179 @@ jobs:
           env -u EXCELENCIA_NOTAS_HMAC_KEY_HEX \
             EXCELENCIA_NOTAS_HTTP_PORTA=3198 \
             node scripts/testar-chave-ausente-notas-http.cjs
+
+
+          echo "Iniciando persistencia HTTP com PostgreSQL descartavel..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+          test -z "${DATABASE_URL:-}"
+          test ! -e .env.homologacao
+
+          printf 'WEB_PORT=3107\nDB_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env.homologacao
+          chmod 600 .env.homologacao
+
+          banco_persistencia_iniciado=1
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml up -d --wait db
+
+          bash scripts/aplicar-schema-homologacao.sh
+
+          for sql in \
+            db/homologacao/29_auth_uid_apenas_ci.sql \
+            db/homologacao/50_candidata_migration_preparacoes.sql \
+            db/homologacao/51_candidata_registro_preparacoes.sql \
+            db/homologacao/53_papel_preparador_ci.sql
+          do
+            docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < "$sql"
+          done
+
+          CI_DB_CONTAINER="$(docker compose --env-file .env.homologacao -f compose.homologacao.yml ps -q db)"
+
+          test -n "$CI_DB_CONTAINER"
+
+          export EXCELENCIA_CI_PG_HOST="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CI_DB_CONTAINER")"
+
+          export EXCELENCIA_CI_PG_PASSWORD="$(openssl rand -hex 32)"
+
+          echo "::add-mask::$EXCELENCIA_CI_PG_PASSWORD"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T -e EXCELENCIA_CI_PG_PASSWORD db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 <<'SQL'
+          \getenv senha EXCELENCIA_CI_PG_PASSWORD
+
+          BEGIN;
+
+          DO $$
+          BEGIN
+            IF current_database() <> 'excelencia5_homologacao'
+              OR current_user <> 'excelencia5_app'
+            THEN
+              RAISE EXCEPTION 'Banco incorreto';
+            END IF;
+          END $$;
+
+          CREATE ROLE excelencia_preparador_login_ci
+            LOGIN NOINHERIT NOSUPERUSER
+            NOCREATEDB NOCREATEROLE
+            NOREPLICATION NOBYPASSRLS
+            PASSWORD :'senha';
+
+          GRANT excelencia_notas_preparador_ci
+          TO excelencia_preparador_login_ci;
+
+          INSERT INTO auth.users(id)
+          VALUES ('71000000-0000-4000-8000-000000000001');
+
+          COMMIT;
+          SQL
+
+          export EXCELENCIA_NOTAS_PERSISTENCIA_CI=true
+
+          export EXCELENCIA_NOTAS_HTTP_PORTA=3199
+
+          export EXCELENCIA_CI_PREPARACAO_EVIDENCIA="${RUNNER_TEMP}/notas-persistencia-evidencia.json"
+
+          test ! -e "$EXCELENCIA_CI_PREPARACAO_EVIDENCIA"
+
+          LOG_PERSISTENCIA="${RUNNER_TEMP}/notas-persistencia-http.log"
+
+          ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port 3199 > "$LOG_PERSISTENCIA" 2>&1 &
+
+          servidor_persistencia=$!
+
+          pronto_persistencia=0
+
+          for i in $(seq 1 45); do
+            if ! kill -0 "$servidor_persistencia" 2>/dev/null; then
+              cat "$LOG_PERSISTENCIA"
+              exit 1
+            fi
+
+            if curl --silent --fail \
+              --max-time 2 \
+              --output /dev/null \
+              http://127.0.0.1:3199/login; then
+              pronto_persistencia=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          test "$pronto_persistencia" = "1"
+
+          if ! node scripts/testar-persistencia-preparacao-http-ci.cjs; then
+            cat "$LOG_PERSISTENCIA"
+            exit 1
+          fi
+
+          export CI_PREPARACAO_ID="$(node -e '
+            const fs = require("node:fs");
+            const e = JSON.parse(fs.readFileSync(process.env.EXCELENCIA_CI_PREPARACAO_EVIDENCIA, "utf8"));
+            if (!/^[a-f0-9]{32}$/.test(e.identificador)) process.exit(1);
+            console.log(e.identificador);
+          ')"
+
+          export CI_PREPARACAO_SHA256="$(node -e '
+            const fs = require("node:fs");
+            const e = JSON.parse(fs.readFileSync(process.env.EXCELENCIA_CI_PREPARACAO_EVIDENCIA, "utf8"));
+            if (!/^[a-f0-9]{64}$/.test(e.sha256)) process.exit(1);
+            console.log(e.sha256);
+          ')"
+
+          export CI_PREPARACAO_EXPIRA_MS="$(node -e '
+            const fs = require("node:fs");
+            const e = JSON.parse(fs.readFileSync(process.env.EXCELENCIA_CI_PREPARACAO_EVIDENCIA, "utf8"));
+            if (!Number.isSafeInteger(e.expiraEm)) process.exit(1);
+            console.log(e.expiraEm);
+          ')"
+
+          echo "Conferindo registro HTTP em conexao independente..."
+
+          CONTAGEM="$(docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T \
+            -e CI_PREPARACAO_ID \
+            -e CI_PREPARACAO_SHA256 \
+            -e CI_PREPARACAO_EXPIRA_MS \
+            db psql -X -qAt -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 <<'SQL'
+          \getenv identificador CI_PREPARACAO_ID
+          \getenv sha256 CI_PREPARACAO_SHA256
+          \getenv expira_ms CI_PREPARACAO_EXPIRA_MS
+
+          SELECT count(*)
+          FROM public.preparacoes_notas
+          WHERE identificador = :'identificador'
+            AND sha256 = :'sha256'
+            AND usuario_id =
+              '71000000-0000-4000-8000-000000000001'
+            AND tipo = 'produtividade'
+            AND arquivo_nome = 'persistencia-http-ci.xlsx'
+            AND quantidade = 1
+            AND expira_em = to_timestamp(:'expira_ms'::numeric / 1000)
+            AND consumido_em IS NULL
+            AND importacao_id IS NULL;
+          SQL
+          )"
+
+          test "$CONTAGEM" = "1"
+
+          TOTAL="$(docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -qAt -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.preparacoes_notas")"
+
+          test "$TOTAL" = "1"
+
+          echo "APROVADO: identificador, hash e prazo conferidos no PostgreSQL."
+          echo "APROVADO: somente uma preparacao persistida."
+          echo "APROVADO: requisicoes nao autorizadas sem registros adicionais."
+          echo "APROVADO: confirmacao HTTP permanece bloqueada."
+
+          unset EXCELENCIA_CI_PG_PASSWORD
+          unset EXCELENCIA_CI_PG_HOST
+          unset EXCELENCIA_NOTAS_PERSISTENCIA_CI
 
           echo "APROVADO: API de notas testada por HTTP."
           echo "APROVADO: sessao e cadastros ficticios."
