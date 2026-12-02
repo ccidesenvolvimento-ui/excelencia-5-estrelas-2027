@@ -70,6 +70,7 @@ jobs:
           node scripts/testar-orquestracao-confirmacao-notas.cjs
           node scripts/testar-vinculo-preparacao-notas.cjs
           node scripts/testar-revalidacao-reenvio-notas.cjs
+          node scripts/testar-reenvio-xlsx-real-notas.cjs
           node scripts/testar-bloqueio-confirmacao-notas.cjs
           node scripts/testar-contrato-confirmacao-notas.cjs
 
