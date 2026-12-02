@@ -140,6 +140,9 @@ jobs:
 
           echo "Executando concorrencia de notas no CI..."
           bash scripts/testar-concorrencia-notas-ci.sh
+          echo "Testando concorrencia de envelopes no CI..."
+          bash scripts/testar-concorrencia-envelopes-ci.sh
+          echo "APROVADO: concorrencia de envelopes."
           echo "APROVADO: RLS, RPC e concorrencia de notas."
       - name: Testar bloqueio HTTP da RH0034 em localhost
         shell: bash
