@@ -156,6 +156,19 @@ jobs:
 
           echo "APROVADO: prototipo de persistencia e consumo unico."
 
+          echo "Validando estrutura persistente em CI..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/49_proposta_preparacoes_persistentes.sql
+
+          echo "APROVADO: estrutura de preparacoes validada."
+
           echo "Testando atomicidade de preparacoes e notas..."
 
           test "${GITHUB_ACTIONS:-}" = "true"
