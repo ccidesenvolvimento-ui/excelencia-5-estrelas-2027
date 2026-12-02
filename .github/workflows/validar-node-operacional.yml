@@ -300,3 +300,119 @@ jobs:
           echo "APROVADO: handler RH0034 testado por HTTP."
           echo "APROVADO: nenhuma credencial ou banco real utilizado."
           echo "APROVADO: nenhum deploy realizado."
+
+      - name: Testar HTTP de notas com sessao ficticia
+        shell: bash
+        timeout-minutes: 10
+        env:
+          CI: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+          EXCELENCIA_AUTH_GUARD_ENABLED: "true"
+          EXCELENCIA_IMPORTACOES_NOTAS_PREVIA_ENABLED: "true"
+          EXCELENCIA_NOTAS_TESTE_FICTICIO: "1"
+          EXCELENCIA_NOTAS_HTTP_PORTA: "3195"
+          SUPABASE_URL: ""
+          SUPABASE_PUBLISHABLE_KEY: ""
+          SUPABASE_SERVICE_ROLE_KEY: ""
+        run: |
+          set -euo pipefail
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test "${EXCELENCIA_NOTAS_TESTE_FICTICIO:-}" = "1"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+
+          SESSAO="src/lib/supabase/sessao-servidor.ts"
+          PROXY="src/proxy.ts"
+
+          cp "$SESSAO" "${RUNNER_TEMP}/notas-sessao-original.ts"
+          cp "$PROXY" "${RUNNER_TEMP}/notas-proxy-original.ts"
+
+          servidor=""
+
+          cleanup() {
+            if [ -n "$servidor" ]; then
+              kill "$servidor" 2>/dev/null || true
+              wait "$servidor" 2>/dev/null || true
+            fi
+
+            cp "${RUNNER_TEMP}/notas-sessao-original.ts" "$SESSAO"
+            cp "${RUNNER_TEMP}/notas-proxy-original.ts" "$PROXY"
+          }
+
+          trap cleanup EXIT
+
+          # Somente o checkout descartavel recebe a fixture.
+          cp scripts/fixtures/sessao-notas-ficticia.ts "$SESSAO"
+
+          # Bypass exclusivo do proxy durante teste do handler.
+          # O proxy operacional permanece preservado no Git.
+          cat > "$PROXY" <<'TS'
+          import { NextResponse } from "next/server";
+          import type { NextRequest } from "next/server";
+
+          export function proxy(_request: NextRequest) {
+            if (
+              process.env.CI !== "true" ||
+              process.env.EXCELENCIA_NOTAS_TESTE_FICTICIO !== "1"
+            ) {
+              return NextResponse.json(
+                { erro: "Teste indisponivel." },
+                { status: 403 }
+              );
+            }
+
+            return NextResponse.next();
+          }
+
+          export const config = {
+            matcher: ["/((?!_next/static|_next/image).*)"],
+          };
+          TS
+
+          echo "Compilando API com sessao ficticia..."
+
+          npm run typecheck
+          npm run build
+
+          LOG="${RUNNER_TEMP}/notas-http-ficticio.log"
+
+          ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port 3195 > "$LOG" 2>&1 &
+
+          servidor=$!
+
+          pronto=0
+
+          for i in $(seq 1 45); do
+            if ! kill -0 "$servidor" 2>/dev/null; then
+              cat "$LOG"
+              exit 1
+            fi
+
+            if curl --silent --fail \
+              --max-time 2 \
+              --output /dev/null \
+              http://127.0.0.1:3195/login; then
+              pronto=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          if [ "$pronto" != "1" ]; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          if ! node scripts/testar-notas-http-ficticio.cjs; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          echo "APROVADO: API de notas testada por HTTP."
+          echo "APROVADO: sessao e cadastros ficticios."
+          echo "APROVADO: nenhuma gravacao corporativa."
