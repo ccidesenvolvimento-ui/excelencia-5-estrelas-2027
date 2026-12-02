@@ -255,36 +255,10 @@ BEGIN
     RAISE EXCEPTION 'Consumo nao revertido';
   END IF;
 
-  IF EXISTS (
-    SELECT 1
-    FROM public.notas_mensais
-    WHERE colaborador_id = v_pessoa_a
-      AND competencia = DATE '2027-01-01'
-      AND estrela = 'produtividade'
-  ) THEN
-    RAISE EXCEPTION 'Nota nao revertida';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-    FROM public.importacoes
-    WHERE criado_por = v_usuario
-      AND sha256 = repeat('a', 64)
-  ) THEN
-    RAISE EXCEPTION 'Importacao nao revertida';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-    FROM public.auditoria
-    WHERE usuario_id = v_usuario
-      AND acao = 'importacao_nota_inclusao'
-  ) THEN
-    RAISE EXCEPTION 'Auditoria nao revertida';
-  END IF;
-
+  -- Verificacao das tabelas operacionais sera
+  -- feita pelo proprietario, apos RESET ROLE.
   RAISE NOTICE
-    'APROVADO: rollback das tabelas operacionais';
+    'Rollback executado; verificacao interna pendente';
 
   -- Novo consumo e confirmacao bem-sucedida.
   UPDATE pg_temp.preparacoes_12z1343
@@ -334,36 +308,8 @@ BEGIN
       'Vinculo de importacao nao registrado';
   END IF;
 
-  IF (
-    SELECT count(*)
-    FROM public.notas_mensais
-    WHERE colaborador_id = v_pessoa_a
-      AND competencia = DATE '2027-01-01'
-      AND estrela = 'produtividade'
-      AND importacao_id = v_importacao
-  ) <> 1 THEN
-    RAISE EXCEPTION 'Nota confirmada inconsistente';
-  END IF;
-
-  IF (
-    SELECT count(*)
-    FROM public.importacoes
-    WHERE id = v_importacao
-      AND criado_por = v_usuario
-      AND estado = 'confirmada'
-  ) <> 1 THEN
-    RAISE EXCEPTION 'Importacao inconsistente';
-  END IF;
-
-  IF (
-    SELECT count(*)
-    FROM public.auditoria
-    WHERE usuario_id = v_usuario
-      AND acao = 'importacao_nota_inclusao'
-      AND depois->>'importacao_id' = v_importacao::text
-  ) <> 1 THEN
-    RAISE EXCEPTION 'Auditoria inconsistente';
-  END IF;
+  -- Verificacao das tabelas operacionais sera
+  -- feita pelo proprietario, apos RESET ROLE.
 
   -- Mesmo envelope nao pode confirmar novamente.
   UPDATE pg_temp.preparacoes_12z1343
@@ -388,6 +334,122 @@ BEGIN
 END $$;
 
 RESET ROLE;
+
+-- Verificacoes internas exclusivamente como
+-- proprietario do PostgreSQL descartavel.
+-- Nao concede SELECT ao usuario authenticated.
+DO $$
+DECLARE
+  v_usuario uuid :=
+    '76000000-0000-4000-8000-000000000001';
+
+  v_pessoa_a uuid :=
+    '76000000-0000-4000-8000-000000000021';
+
+  v_importacao uuid;
+BEGIN
+  IF current_database()
+     <> 'excelencia5_homologacao'
+     OR current_setting(
+       'excelencia.ci_descartavel', true
+     ) IS DISTINCT FROM 'true'
+  THEN
+    RAISE EXCEPTION 'Destino de teste incorreto';
+  END IF;
+
+  IF current_user <> 'excelencia5_app' THEN
+    RAISE EXCEPTION
+      'Verificacao requer proprietario de CI';
+  END IF;
+
+  -- A tentativa que falhou nao pode ter deixado
+  -- consumo, importacao, nota ou auditoria.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_temp.preparacoes_12z1343
+    WHERE identificador = 'falha-ci-1343'
+      AND consumido = true
+  ) OR EXISTS (
+    SELECT 1
+    FROM public.notas_mensais
+    WHERE colaborador_id = v_pessoa_a
+      AND competencia = DATE '2027-01-01'
+      AND estrela = 'produtividade'
+      AND nota = 88
+      AND importacao_id IN (
+        SELECT id FROM public.importacoes
+        WHERE sha256 = repeat('a', 64)
+      )
+  ) OR EXISTS (
+    SELECT 1
+    FROM public.importacoes
+    WHERE criado_por = v_usuario
+      AND sha256 = repeat('a', 64)
+  ) OR EXISTS (
+    SELECT 1
+    FROM public.auditoria
+    WHERE usuario_id = v_usuario
+      AND acao = 'importacao_nota_inclusao'
+      AND depois->>'importacao_id' IN (
+        SELECT id::text
+        FROM public.importacoes
+        WHERE sha256 = repeat('a', 64)
+      )
+  ) THEN
+    RAISE EXCEPTION
+      'Rollback operacional incompleto';
+  END IF;
+
+  -- Deve haver exatamente uma importacao
+  -- confirmada no cenario positivo.
+  SELECT id INTO STRICT v_importacao
+  FROM public.importacoes
+  WHERE criado_por = v_usuario
+    AND sha256 = repeat('b', 64)
+    AND estado = 'confirmada';
+
+  IF (
+    SELECT count(*)
+    FROM public.notas_mensais
+    WHERE colaborador_id = v_pessoa_a
+      AND competencia = DATE '2027-01-01'
+      AND estrela = 'produtividade'
+      AND nota = 88
+      AND importacao_id = v_importacao
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'Nota positiva inconsistente';
+  END IF;
+
+  IF (
+    SELECT count(*)
+    FROM public.auditoria
+    WHERE usuario_id = v_usuario
+      AND acao = 'importacao_nota_inclusao'
+      AND depois->>'importacao_id' = v_importacao::text
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'Auditoria positiva inconsistente';
+  END IF;
+
+  IF (
+    SELECT count(*)
+    FROM pg_temp.preparacoes_12z1343
+    WHERE identificador = 'sucesso-ci-1343'
+      AND consumido = true
+      AND importacao_id = v_importacao
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'Preparacao positiva inconsistente';
+  END IF;
+
+  RAISE NOTICE
+    'APROVADO: rollback operacional verificado';
+  RAISE NOTICE
+    'APROVADO: nota e auditoria consistentes';
+  RAISE NOTICE
+    'APROVADO: consumo vinculado a importacao';
+END $$;
 
 -- Descarta fixtures, GRANT e alteracoes operacionais.
 ROLLBACK;
