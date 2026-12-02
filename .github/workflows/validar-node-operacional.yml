@@ -322,6 +322,7 @@ jobs:
           EXCELENCIA_AUTH_GUARD_ENABLED: "true"
           EXCELENCIA_IMPORTACOES_NOTAS_PREVIA_ENABLED: "true"
           EXCELENCIA_NOTAS_TESTE_FICTICIO: "1"
+          EXCELENCIA_NOTAS_HMAC_KEY_HEX: "5151515151515151515151515151515151515151515151515151515151515151"
           EXCELENCIA_IMPORTACOES_NOTAS_PREPARACAO_ENABLED: "true"
           EXCELENCIA_IMPORTACOES_NOTAS_CONFIRMACAO_ENABLED: "true"
           EXCELENCIA_NOTAS_HTTP_PORTA: "3195"
@@ -344,8 +345,13 @@ jobs:
           cp "$PROXY" "${RUNNER_TEMP}/notas-proxy-original.ts"
 
           servidor=""
+          servidor_sem_chave=""
 
           cleanup() {
+            if [ -n "$servidor_sem_chave" ]; then
+              kill "$servidor_sem_chave" 2>/dev/null || true
+              wait "$servidor_sem_chave" 2>/dev/null || true
+            fi
             if [ -n "$servidor" ]; then
               kill "$servidor" 2>/dev/null || true
               wait "$servidor" 2>/dev/null || true
@@ -441,6 +447,45 @@ jobs:
             cat "$LOG"
             exit 1
           fi
+
+          echo "Testando bloqueio HTTP sem chave HMAC..."
+
+          LOG_SEM_CHAVE="${RUNNER_TEMP}/notas-hmac-ausente.log"
+
+          env -u EXCELENCIA_NOTAS_HMAC_KEY_HEX \
+            ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port 3198 > "$LOG_SEM_CHAVE" 2>&1 &
+
+          servidor_sem_chave=$!
+
+          pronto_sem_chave=0
+
+          for i in $(seq 1 30); do
+            if ! kill -0 "$servidor_sem_chave" 2>/dev/null; then
+              cat "$LOG_SEM_CHAVE"
+              exit 1
+            fi
+
+            if curl --silent --fail \
+              --max-time 2 \
+              --output /dev/null \
+              http://127.0.0.1:3198/login; then
+              pronto_sem_chave=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          if [ "$pronto_sem_chave" != "1" ]; then
+            cat "$LOG_SEM_CHAVE"
+            exit 1
+          fi
+
+          env -u EXCELENCIA_NOTAS_HMAC_KEY_HEX \
+            EXCELENCIA_NOTAS_HTTP_PORTA=3198 \
+            node scripts/testar-chave-ausente-notas-http.cjs
 
           echo "APROVADO: API de notas testada por HTTP."
           echo "APROVADO: sessao e cadastros ficticios."

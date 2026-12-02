@@ -139,6 +139,24 @@ export async function POST(request: NextRequest) {
       }, 403);
     }
 
+    // Chave exclusiva do servidor. Sem chave valida,
+    // a preparacao e bloqueada por padrao.
+    const chaveHex =
+      process.env.EXCELENCIA_NOTAS_HMAC_KEY_HEX;
+
+    if (
+      !chaveHex ||
+      !/^[a-f0-9]{64}$/i.test(chaveHex)
+    ) {
+      return responder({
+        erro: "Integridade da preparacao indisponivel.",
+        podeConfirmar: false,
+        gravacaoExecutada: false,
+      }, 503);
+    }
+
+    const chave = Buffer.from(chaveHex, "hex");
+
     const contentType = request.headers
       .get("content-type")
       ?.split(";")[0]
@@ -193,6 +211,19 @@ export async function POST(request: NextRequest) {
         quantidade: number;
         novasPotenciais: number;
         sha256: string;
+        arquivoNome: string;
+        registros: Array<{
+          linha: number;
+          colaboradorId: string;
+          filialId: string;
+          competencia: string;
+          segmento: string;
+          nota: number;
+          fonteDirigibilidade: string | null;
+        }>;
+        somentePreparacao: true;
+        prontoParaRevalidacaoTransacional: true;
+        necessitaAutorizacaoTransacional: true;
         comparacaoNotasVisiveisConcluida: boolean;
         coberturaGlobalVerificada: false;
         necessitaRevalidacaoTransacional: true;
@@ -227,13 +258,71 @@ export async function POST(request: NextRequest) {
         throw new Error("Resultado inconsistente.");
       }
 
-      // Resposta propositalmente sem nomes, matriculas,
-      // UUIDs ou registros completos.
+      const {
+        criarVinculoPreparacaoNotas,
+        verificarVinculoPreparacaoNotas,
+      } = require(
+        "../../../../../../scripts/importacoes/vincular-preparacao-notas.cjs"
+      ) as {
+        criarVinculoPreparacaoNotas: (
+          entrada: {
+            usuarioId: string;
+            buffer: Buffer;
+            lote: typeof resultado;
+            chave: Buffer;
+          }
+        ) => Record<string, unknown>;
+        verificarVinculoPreparacaoNotas: (
+          vinculo: Record<string, unknown>,
+          entrada: {
+            usuarioId: string;
+            buffer: Buffer;
+            lote: typeof resultado;
+            chave: Buffer;
+          }
+        ) => {
+          integridadeLocalVerificada: true;
+          coberturaGlobalVerificada: false;
+          necessitaRevalidacaoTransacional: true;
+          podeGravar: false;
+          gravacaoExecutada: false;
+        };
+      };
+
+      const entradaIntegridade = {
+        usuarioId: usuario.id,
+        buffer,
+        lote: resultado,
+        chave,
+      };
+
+      const vinculo = criarVinculoPreparacaoNotas(
+        entradaIntegridade
+      );
+
+      const verificacao = verificarVinculoPreparacaoNotas(
+        vinculo,
+        entradaIntegridade
+      );
+
+      if (
+        verificacao.integridadeLocalVerificada !== true ||
+        verificacao.coberturaGlobalVerificada !== false ||
+        verificacao.necessitaRevalidacaoTransacional !== true ||
+        verificacao.podeGravar !== false ||
+        verificacao.gravacaoExecutada !== false
+      ) {
+        throw new Error("Integridade inconsistente.");
+      }
+
+      // O vinculo e verificado apenas no servidor.
+      // Nao devolver assinatura, usuarioId ou registros.
       return responder({
         tipo,
         quantidade: resultado.quantidade,
         novasPotenciais: resultado.novasPotenciais,
         sha256: resultado.sha256,
+        integridadeLocalVerificada: true,
         coberturaGlobalVerificada: false,
         necessitaRevalidacaoTransacional: true,
         podeConfirmar: false,

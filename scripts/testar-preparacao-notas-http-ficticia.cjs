@@ -79,6 +79,11 @@ async function executar() {
     "true"
   );
 
+  assert.match(
+    process.env.EXCELENCIA_NOTAS_HMAC_KEY_HEX ?? "",
+    /^[a-f0-9]{64}$/i
+  );
+
   // Na fixture existente, a pessoa 003 não tem nota.
   // As pessoas 001 e 002 têm notas anteriores.
   const novo = await criarXlsx("003", 70);
@@ -90,6 +95,10 @@ async function executar() {
   assert.equal(
     resposta.dados.sha256,
     createHash("sha256").update(novo).digest("hex")
+  );
+  assert.equal(
+    resposta.dados.integridadeLocalVerificada,
+    true
   );
   assert.equal(resposta.dados.podeConfirmar, false);
   assert.equal(resposta.dados.gravacaoExecutada, false);
@@ -104,6 +113,9 @@ async function executar() {
   assert.equal(texto.includes("PESSOA FICTICIA"), false);
   assert.equal(texto.includes("71000000-0000"), false);
   assert.equal(texto.includes("matricula"), false);
+  assert.equal(texto.includes("usuarioId"), false);
+  assert.equal(texto.includes("assinatura"), false);
+  assert.equal(texto.includes("resumoRegistros"), false);
 
   console.log("APROVADO: preparacao HTTP sem gravacao.");
   console.log("APROVADO: resposta sem dados pessoais.");
