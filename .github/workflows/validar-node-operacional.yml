@@ -64,6 +64,7 @@ jobs:
           node scripts/testar-carregamento-historico-categorias.cjs
           node scripts/testar-integracao-historica-notas.cjs
           node scripts/testar-preparacao-confirmacao-notas.cjs
+          node scripts/testar-bloqueio-confirmacao-notas.cjs
 
       - name: Compilar aplicacao Next Node
         run: npm run build
@@ -316,6 +317,7 @@ jobs:
           EXCELENCIA_AUTH_GUARD_ENABLED: "true"
           EXCELENCIA_IMPORTACOES_NOTAS_PREVIA_ENABLED: "true"
           EXCELENCIA_NOTAS_TESTE_FICTICIO: "1"
+          EXCELENCIA_IMPORTACOES_NOTAS_CONFIRMACAO_ENABLED: "true"
           EXCELENCIA_NOTAS_HTTP_PORTA: "3195"
           SUPABASE_URL: ""
           SUPABASE_PUBLISHABLE_KEY: ""
@@ -415,6 +417,11 @@ jobs:
           fi
 
           if ! node scripts/testar-notas-http-ficticio.cjs; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          if ! node scripts/testar-confirmacao-notas-http-bloqueada.cjs; then
             cat "$LOG"
             exit 1
           fi
