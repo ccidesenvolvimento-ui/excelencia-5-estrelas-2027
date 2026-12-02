@@ -431,6 +431,11 @@ jobs:
             exit 1
           fi
 
+          if ! node scripts/testar-limites-preparacao-notas-http.cjs; then
+            cat "$LOG"
+            exit 1
+          fi
+
           if ! node scripts/testar-confirmacao-notas-http-bloqueada.cjs; then
             cat "$LOG"
             exit 1
