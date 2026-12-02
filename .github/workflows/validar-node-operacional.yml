@@ -242,6 +242,99 @@ jobs:
 
           echo "APROVADO: Node com papel restrito no PostgreSQL."
 
+          echo "Validando gateway por conexao TCP real no CI..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+          test -z "${DATABASE_URL:-}"
+
+          CI_DB_CONTAINER="$(docker compose --env-file .env.homologacao -f compose.homologacao.yml ps -q db)"
+
+          test -n "$CI_DB_CONTAINER"
+
+          export EXCELENCIA_CI_PG_HOST="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CI_DB_CONTAINER")"
+
+          test -n "$EXCELENCIA_CI_PG_HOST"
+
+          export EXCELENCIA_CI_PG_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$EXCELENCIA_CI_PG_PASSWORD"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T -e EXCELENCIA_CI_PG_PASSWORD db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 <<'SQL'
+          \getenv senha EXCELENCIA_CI_PG_PASSWORD
+          BEGIN;
+
+          DO $$
+          BEGIN
+            IF current_database() <> 'excelencia5_homologacao'
+              OR current_user <> 'excelencia5_app'
+            THEN
+              RAISE EXCEPTION 'Banco de CI incorreto';
+            END IF;
+          END $$;
+
+          CREATE ROLE excelencia_preparador_login_ci
+            LOGIN
+            NOINHERIT
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOREPLICATION
+            NOBYPASSRLS
+            PASSWORD :'senha';
+
+          GRANT excelencia_notas_preparador_ci
+          TO excelencia_preparador_login_ci;
+
+          INSERT INTO auth.users(id)
+          VALUES ('83000000-0000-4000-8000-000000000001');
+
+          COMMIT;
+          SQL
+
+          node scripts/testar-gateway-postgresql-real-ci.cjs
+
+          unset EXCELENCIA_CI_PG_PASSWORD
+          unset EXCELENCIA_CI_PG_HOST
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+
+          DO $$
+          BEGIN
+            IF (
+              SELECT count(*)
+              FROM public.preparacoes_notas
+              WHERE usuario_id =
+                '83000000-0000-4000-8000-000000000001'
+              AND arquivo_nome = 'gateway-real-ci.xlsx'
+              AND consumido_em IS NULL
+              AND importacao_id IS NULL
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Persistencia apos COMMIT inconsistente';
+            END IF;
+
+            RAISE NOTICE 'APROVADO: persistencia real apos encerramento do pool';
+          END $$;
+
+          DELETE FROM public.preparacoes_notas
+          WHERE usuario_id =
+            '83000000-0000-4000-8000-000000000001';
+
+          DELETE FROM auth.users
+          WHERE id =
+            '83000000-0000-4000-8000-000000000001';
+
+          DROP ROLE excelencia_preparador_login_ci;
+
+          COMMIT;
+          SQL
+
+          echo "APROVADO: gateway PostgreSQL real com login dedicado."
+
           echo "Testando atomicidade de preparacoes e notas..."
 
           test "${GITHUB_ACTIONS:-}" = "true"
