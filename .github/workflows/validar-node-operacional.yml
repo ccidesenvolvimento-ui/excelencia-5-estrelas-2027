@@ -68,6 +68,7 @@ jobs:
           node scripts/testar-conciliacao-arquivo-confirmacao-notas.cjs
           node scripts/testar-verificacao-lote-confirmacao-notas.cjs
           node scripts/testar-orquestracao-confirmacao-notas.cjs
+          node scripts/testar-vinculo-preparacao-notas.cjs
           node scripts/testar-bloqueio-confirmacao-notas.cjs
 
       - name: Compilar aplicacao Next Node
