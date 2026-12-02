@@ -53,6 +53,11 @@ jobs:
       - name: Verificar TypeScript
         run: npm run typecheck
 
+      - name: Testar importacoes e modelos XLSX oficiais
+        run: |
+          node scripts/testar-importacoes-notas-xlsx.cjs
+          node scripts/testar-modelos-oficiais-xlsx.cjs
+
       - name: Compilar aplicacao Next Node
         run: npm run build
 

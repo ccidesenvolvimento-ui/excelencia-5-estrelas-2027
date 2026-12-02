@@ -1,0 +1,230 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import {
+  obterContextoCorporativo,
+} from "@/lib/supabase/autorizacao-servidor";
+
+import {
+  criarClienteAutenticadoServidor,
+  verificarUsuarioSupabase,
+} from "@/lib/supabase/sessao-servidor";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+const LIMITE = 10 * 1024 * 1024;
+
+const TIPOS = new Set([
+  "produtividade",
+  "dirigibilidade",
+  "jornada",
+  "treinamentos",
+]);
+
+function resposta(
+  dados: Record<string, unknown>,
+  status: number
+) {
+  return NextResponse.json(dados, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+async function lerArquivo(request: NextRequest) {
+  if (!request.body) {
+    throw new Error("Arquivo ausente.");
+  }
+
+  const leitor = request.body.getReader();
+  const partes: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+
+      total += value.byteLength;
+
+      if (total > LIMITE) {
+        throw new Error("Arquivo excede o limite.");
+      }
+
+      partes.push(value);
+    }
+  } finally {
+    await leitor.cancel().catch(() => undefined);
+    leitor.releaseLock();
+  }
+
+  if (total === 0) {
+    throw new Error("Arquivo vazio.");
+  }
+
+  return Buffer.concat(partes, total);
+}
+
+export async function POST(request: NextRequest) {
+  if (
+    process.env.EXCELENCIA_AUTH_GUARD_ENABLED !== "true" ||
+    process.env.EXCELENCIA_IMPORTACOES_NOTAS_PREVIA_ENABLED !== "true"
+  ) {
+    return resposta({
+      erro: "Prévia de notas desabilitada.",
+    }, 403);
+  }
+
+  const tipo = request.nextUrl.searchParams.get("tipo");
+
+  if (!tipo || !TIPOS.has(tipo)) {
+    return resposta({
+      erro: "Pilar inválido.",
+    }, 422);
+  }
+
+  try {
+    const usuario = await verificarUsuarioSupabase();
+
+    if (!usuario) {
+      return resposta({
+        erro: "Autenticação necessária.",
+      }, 401);
+    }
+
+    const contexto = await obterContextoCorporativo();
+
+    if (
+      !contexto ||
+      contexto.usuarioId !== usuario.id ||
+      contexto.filiais.length === 0
+    ) {
+      return resposta({
+        erro: "Acesso corporativo não autorizado.",
+      }, 403);
+    }
+
+    const cliente = await criarClienteAutenticadoServidor();
+
+    const { data: autorizado, error } = await cliente.rpc(
+      "pode_importar_tipo",
+      { p_tipo: tipo }
+    );
+
+    if (error || autorizado !== true) {
+      return resposta({
+        erro: "Importação não autorizada.",
+      }, 403);
+    }
+
+    const contentType = request.headers
+      .get("content-type")
+      ?.split(";")[0]
+      .trim()
+      .toLowerCase();
+
+    if (contentType !== MIME) {
+      return resposta({
+        erro: "Formato não permitido.",
+      }, 415);
+    }
+
+    const tamanho = request.headers.get("content-length");
+
+    if (
+      tamanho !== null &&
+      (!/^[0-9]+$/.test(tamanho) ||
+        Number(tamanho) > LIMITE)
+    ) {
+      return resposta({
+        erro: "Tamanho inválido.",
+      }, 413);
+    }
+
+    let arquivo: Buffer;
+
+    try {
+      arquivo = await lerArquivo(request);
+    } catch {
+      return resposta({
+        erro: "Arquivo vazio ou acima do limite de 10 MB.",
+      }, 413);
+    }
+
+    if (
+      arquivo.length < 4 ||
+      arquivo.subarray(0, 4).toString("hex") !== "504b0304"
+    ) {
+      return resposta({
+        erro: "Estrutura XLSX inválida.",
+      }, 422);
+    }
+
+    const {
+      processarNotasXlsx,
+    } = require("../../../../../../scripts/importacoes/processar-notas-xlsx.cjs") as {
+      processarNotasXlsx: (
+        tipo: string,
+        buffer: Buffer
+      ) => Promise<{
+        total: number;
+        validos: number;
+        invalidos: number;
+        erros: Array<{
+          linha: number;
+          problemas: string[];
+        }>;
+        gravacaoExecutada: false;
+      }>;
+    };
+
+    let resultado;
+
+    try {
+      resultado = await processarNotasXlsx(tipo, arquivo);
+    } catch {
+      return resposta({
+        erro: "Não foi possível validar a planilha.",
+      }, 422);
+    }
+
+    if (
+      !Number.isSafeInteger(resultado.total) ||
+      !Number.isSafeInteger(resultado.validos) ||
+      !Number.isSafeInteger(resultado.invalidos) ||
+      resultado.total !==
+        resultado.validos + resultado.invalidos ||
+      resultado.gravacaoExecutada !== false
+    ) {
+      return resposta({
+        erro: "Resultado de validação inconsistente.",
+      }, 503);
+    }
+
+    return resposta({
+      tipo,
+      total: resultado.total,
+      validos: resultado.validos,
+      invalidos: resultado.invalidos,
+      erros: resultado.erros.slice(0, 50),
+      errosOmitidos: Math.max(
+        0,
+        resultado.erros.length - 50
+      ),
+      podeConfirmar: false,
+      gravacaoExecutada: false,
+      aviso:
+        "Prévia técnica. Matrículas, filiais e categorias ainda não foram conciliadas com o banco.",
+    }, 200);
+  } catch {
+    return resposta({
+      erro: "Não foi possível autorizar a prévia.",
+    }, 503);
+  }
+}

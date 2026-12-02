@@ -1,4 +1,5 @@
 "use client";
+import PreviaNotasOperacional from "./PreviaNotasOperacional";
 import {useState} from "react";
 import {AvisoDemo,Cabecalho,BlocoTitulo} from "@/components/Elementos";
 import {modelos} from "@/lib/modelos";
@@ -7,6 +8,12 @@ export default function Importacoes(){
  const [tipo,setTipo]=useState("");const [mes,setMes]=useState(3);const [arquivo,setArquivo]=useState<File|null>(null);const [resultado,setResultado]=useState("");
  const base=process.env.NEXT_PUBLIC_BASE_PATH??"";
  function checar(){if(!tipo){setResultado("Escolha o modelo de importação.");return}if(!arquivo){setResultado("Selecione um arquivo antes de verificar.");return}if(!/\.xlsx$/i.test(arquivo.name)){setResultado("Arquivo inválido: selecione uma planilha .xlsx.");return}if(arquivo.size===0){setResultado("Arquivo vazio. Selecione uma planilha preenchida.");return}if(arquivo.size>10*1024*1024){setResultado("Arquivo maior que o limite de 10 MB desta demonstração.");return}setResultado(`Pré-verificação local: ${arquivo.name} (${(arquivo.size/1024).toFixed(1)} KB) selecionado para ${meses[mes]}/2027. Nenhum dado foi lido, validado ou importado.`)}
+
+ if (
+   process.env.NEXT_PUBLIC_IMPORTACOES_NOTAS_PREVIA_ENABLED === "true"
+ ) {
+   return <PreviaNotasOperacional/>;
+ }
  return <main className="importacoes-fase5">
  <Cabecalho tag="PADRONIZAÇÃO DE DADOS / 2027" titulo="Importações e modelos" descricao="Baixe os modelos Excel oficiais e conheça o fluxo previsto de validação de dados para cada estrela."/>
  <AvisoDemo texto="O upload demonstrativo apenas verifica o arquivo localmente. Não lê o Excel, não confere matrículas e não envia dados. Não utilize RH0034 nem arquivos reais neste site público."/>
