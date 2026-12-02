@@ -361,6 +361,21 @@ jobs:
 
           echo "APROVADO: atomicidade com tabelas operacionais."
 
+          echo "Validando confirmacao com preparacao persistida..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/55_candidata_confirmacao_preparada_notas.sql
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/56_testar_confirmacao_preparada_notas.sql
+
+          echo "APROVADO: confirmacao atomica com preparacao persistida."
+
           echo "Executando concorrencia de notas no CI..."
           bash scripts/testar-concorrencia-notas-ci.sh
           echo "Testando concorrencia de envelopes no CI..."
