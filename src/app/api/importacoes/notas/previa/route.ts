@@ -181,10 +181,24 @@ export async function POST(request: NextRequest) {
           problemas: string[];
         }>;
         gravacaoExecutada: false;
+        registros: Array<{
+          linha: number;
+          competencia: string;
+          segmento: string;
+          filial: string;
+          nome: string;
+          matricula: string;
+          nota: number;
+          fonteDirigibilidade: string | null;
+        }>;
       }>;
     };
 
-    let resultado;
+    type ResultadoNotas = Awaited<
+      ReturnType<typeof processarNotasXlsx>
+    >;
+
+    let resultado: ResultadoNotas;
 
     try {
       resultado = await processarNotasXlsx(tipo, arquivo);
@@ -200,10 +214,106 @@ export async function POST(request: NextRequest) {
       !Number.isSafeInteger(resultado.invalidos) ||
       resultado.total !==
         resultado.validos + resultado.invalidos ||
-      resultado.gravacaoExecutada !== false
+      resultado.gravacaoExecutada !== false ||
+      !Array.isArray(resultado.registros) ||
+      resultado.registros.length !== resultado.validos
     ) {
       return resposta({
         erro: "Resultado de validação inconsistente.",
+      }, 503);
+    }
+
+    // As consultas usam a sessão autenticada, sem service_role.
+    // A visibilidade permanece restrita às filiais sob RLS.
+    const {
+      carregarCatalogosCorporativosRh0034,
+    } = require("../../../../../../scripts/rh0034/carregar-catalogos-corporativos.cjs") as {
+      carregarCatalogosCorporativosRh0034: (
+        cliente: unknown,
+        filiais: string[]
+      ) => Promise<{
+        filiais: Array<Record<string, unknown>>;
+        colaboradores: Array<Record<string, unknown>>;
+        filiaisAutorizadas: string[];
+        paginasCompletas: boolean;
+        somenteLeitura: boolean;
+      }>;
+    };
+
+    const {
+      conciliarNotas,
+    } = require("../../../../../../scripts/importacoes/conciliar-notas.cjs") as {
+      conciliarNotas: (
+        registros: ResultadoNotas["registros"],
+        filiais: Array<Record<string, unknown>>,
+        colaboradores: Array<Record<string, unknown>>,
+        categorias: Array<Record<string, unknown>>,
+        autorizadas: string[]
+      ) => {
+        total: number;
+        conciliados: number;
+        bloqueados: number;
+        erros: Array<{
+          linha: number;
+          problemas: string[];
+        }>;
+        podeGravar: false;
+        gravacaoExecutada: false;
+      };
+    };
+
+    let conciliacao;
+
+    try {
+      const catalogos =
+        await carregarCatalogosCorporativosRh0034(
+          cliente,
+          contexto.filiais
+        );
+
+      if (
+        catalogos.paginasCompletas !== true ||
+        catalogos.somenteLeitura !== true
+      ) {
+        throw new Error("Catálogo incompleto.");
+      }
+
+      // Catálogo de oito categorias. Nunca confiar na
+      // categoria ou empresa informada pelo arquivo.
+      const { data: categorias, error: erroCategorias } =
+        await cliente
+          .from("categorias")
+          .select("id,nome")
+          .order("id", { ascending: true });
+
+      if (
+        erroCategorias ||
+        !Array.isArray(categorias) ||
+        categorias.length !== 8
+      ) {
+        throw new Error("Categorias não disponíveis.");
+      }
+
+      conciliacao = conciliarNotas(
+        resultado.registros,
+        catalogos.filiais,
+        catalogos.colaboradores,
+        categorias,
+        catalogos.filiaisAutorizadas
+      );
+
+      if (
+        conciliacao.total !== resultado.validos ||
+        conciliacao.conciliados +
+          conciliacao.bloqueados !== resultado.validos ||
+        conciliacao.podeGravar !== false ||
+        conciliacao.gravacaoExecutada !== false
+      ) {
+        throw new Error("Conciliação inconsistente.");
+      }
+    } catch {
+      return resposta({
+        erro: "Não foi possível conciliar os cadastros autorizados.",
       }, 503);
     }
 
@@ -217,10 +327,23 @@ export async function POST(request: NextRequest) {
         0,
         resultado.erros.length - 50
       ),
+      conciliacao: {
+        total: conciliacao.total,
+        conciliados: conciliacao.conciliados,
+        bloqueados: conciliacao.bloqueados,
+        erros: conciliacao.erros.slice(0, 50),
+        errosOmitidos: Math.max(
+          0,
+          conciliacao.erros.length - 50
+        ),
+        coberturaGlobalVerificada: false,
+        podeGravar: false,
+        gravacaoExecutada: false,
+      },
       podeConfirmar: false,
       gravacaoExecutada: false,
       aviso:
-        "Prévia técnica. Matrículas, filiais e categorias ainda não foram conciliadas com o banco.",
+        "Prévia conciliada apenas nas filiais autorizadas. Não comprova cobertura global, histórico de categorias ou inexistência de ajustes administrativos. Nenhum dado foi gravado.",
     }, 200);
   } catch {
     return resposta({

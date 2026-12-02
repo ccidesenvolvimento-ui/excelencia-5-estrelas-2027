@@ -26,6 +26,19 @@ type Resultado = {
   podeConfirmar: false;
   gravacaoExecutada: false;
   aviso: string;
+  conciliacao: {
+    total: number;
+    conciliados: number;
+    bloqueados: number;
+    erros: Array<{
+      linha: number;
+      problemas: string[];
+    }>;
+    errosOmitidos: number;
+    coberturaGlobalVerificada: false;
+    podeGravar: false;
+    gravacaoExecutada: false;
+  };
 };
 
 const MIME =
@@ -99,7 +112,16 @@ export default function PreviaNotasOperacional() {
         !Array.isArray(previa.erros) ||
         !Number.isSafeInteger(previa.errosOmitidos) ||
         previa.podeConfirmar !== false ||
-        previa.gravacaoExecutada !== false
+        previa.gravacaoExecutada !== false ||
+        !previa.conciliacao ||
+        !Number.isSafeInteger(previa.conciliacao.total) ||
+        !Number.isSafeInteger(previa.conciliacao.conciliados) ||
+        !Number.isSafeInteger(previa.conciliacao.bloqueados) ||
+        !Array.isArray(previa.conciliacao.erros) ||
+        !Number.isSafeInteger(previa.conciliacao.errosOmitidos) ||
+        previa.conciliacao.coberturaGlobalVerificada !== false ||
+        previa.conciliacao.podeGravar !== false ||
+        previa.conciliacao.gravacaoExecutada !== false
       ) {
         throw new Error("Prévia inconsistente.");
       }
@@ -121,6 +143,26 @@ export default function PreviaNotasOperacional() {
         )
       ) {
         throw new Error("Contagem ou formato dos erros inválido.");
+      }
+
+      if (
+        previa.conciliacao.total !== previa.validos ||
+        previa.conciliacao.conciliados < 0 ||
+        previa.conciliacao.bloqueados < 0 ||
+        previa.conciliacao.conciliados +
+          previa.conciliacao.bloqueados !== previa.validos ||
+        previa.conciliacao.errosOmitidos < 0 ||
+        previa.conciliacao.erros.length +
+          previa.conciliacao.errosOmitidos !==
+          previa.conciliacao.bloqueados ||
+        !previa.conciliacao.erros.every(item =>
+          item &&
+          Number.isSafeInteger(item.linha) &&
+          Array.isArray(item.problemas) &&
+          item.problemas.every(p => typeof p === "string")
+        )
+      ) {
+        throw new Error("Conciliação inconsistente.");
       }
 
       setResultado(previa as Resultado);
@@ -255,10 +297,39 @@ export default function PreviaNotasOperacional() {
               </p>
             )}
 
+            <h3>Conciliação com o cadastro autorizado</h3>
+
+            <p>
+              <strong>Notas conciliadas:</strong>{" "}
+              {resultado.conciliacao.conciliados}
+            </p>
+            <p>
+              <strong>Bloqueadas pelo cadastro:</strong>{" "}
+              {resultado.conciliacao.bloqueados}
+            </p>
+
+            {resultado.conciliacao.erros.length > 0 && (
+              <ul>
+                {resultado.conciliacao.erros.map((item, i) => (
+                  <li key={`cadastro-${item.linha}-${i}`}>
+                    Linha {item.linha}: {item.problemas.join("; ")}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {resultado.conciliacao.errosOmitidos > 0 && (
+              <p>
+                Mais {resultado.conciliacao.errosOmitidos}{" "}
+                divergências não exibidas.
+              </p>
+            )}
+
             <p>
               <strong>Importação não confirmada.</strong>{" "}
-              A análise ainda não concilia matrículas, filiais
-              e categorias com o cadastro corporativo.
+              A conciliação cobre somente filiais autorizadas.
+              Notas existentes, ajustes administrativos e histórico
+              de categorias ainda exigem validação.
             </p>
           </div>
         )}
