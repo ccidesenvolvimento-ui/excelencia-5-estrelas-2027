@@ -183,6 +183,19 @@ jobs:
 
           echo "APROVADO: estrutura de preparacoes validada."
 
+          echo "Testando persistencia Node no PostgreSQL CI..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          node scripts/testar-persistencia-postgresql-ci.cjs
+
+          echo "APROVADO: Node e PostgreSQL integrados no CI."
+
           echo "Testando atomicidade de preparacoes e notas..."
 
           test "${GITHUB_ACTIONS:-}" = "true"
