@@ -101,7 +101,7 @@ jobs:
 
           bash scripts/aplicar-schema-homologacao.sh
 
-          for sql in db/homologacao/29_auth_uid_apenas_ci.sql supabase/migrations/20261106000100_rls_filiais_leitura.sql supabase/migrations/20261111000100_admin_importacoes_autorizacao.sql db/homologacao/30_testar_rls_filiais.sql db/homologacao/40_testar_admin_importacoes.sql supabase/migrations/20261202000100_confirmacao_rh0034.sql db/homologacao/42_testar_confirmacao_rh0034.sql
+          for sql in db/homologacao/29_auth_uid_apenas_ci.sql supabase/migrations/20261106000100_rls_filiais_leitura.sql supabase/migrations/20261111000100_admin_importacoes_autorizacao.sql supabase/migrations/20261111000200_ajustes_administrativos_notas.sql db/homologacao/30_testar_rls_filiais.sql db/homologacao/40_testar_admin_importacoes.sql db/homologacao/41_testar_ajustes_notas.sql db/homologacao/43_testar_rls_notas_historico.sql supabase/migrations/20261202000100_confirmacao_rh0034.sql db/homologacao/42_testar_confirmacao_rh0034.sql
           do
             echo "Executando: $sql"
             docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 < "$sql"
