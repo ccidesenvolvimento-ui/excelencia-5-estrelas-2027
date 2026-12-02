@@ -321,6 +321,7 @@ jobs:
           EXCELENCIA_AUTH_GUARD_ENABLED: "true"
           EXCELENCIA_IMPORTACOES_NOTAS_PREVIA_ENABLED: "true"
           EXCELENCIA_NOTAS_TESTE_FICTICIO: "1"
+          EXCELENCIA_IMPORTACOES_NOTAS_PREPARACAO_ENABLED: "true"
           EXCELENCIA_IMPORTACOES_NOTAS_CONFIRMACAO_ENABLED: "true"
           EXCELENCIA_NOTAS_HTTP_PORTA: "3195"
           SUPABASE_URL: ""
@@ -421,6 +422,11 @@ jobs:
           fi
 
           if ! node scripts/testar-notas-http-ficticio.cjs; then
+            cat "$LOG"
+            exit 1
+          fi
+
+          if ! node scripts/testar-preparacao-notas-http-ficticia.cjs; then
             cat "$LOG"
             exit 1
           fi
