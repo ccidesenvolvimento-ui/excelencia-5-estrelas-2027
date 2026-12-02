@@ -228,6 +228,19 @@ jobs:
 
           echo "APROVADO: papel interno com privilegios minimos."
 
+          echo "Validando Node com papel restrito no PostgreSQL CI..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+
+          node scripts/testar-node-preparador-restrito-ci.cjs
+
+          echo "APROVADO: Node com papel restrito no PostgreSQL."
+
           echo "Testando atomicidade de preparacoes e notas..."
 
           test "${GITHUB_ACTIONS:-}" = "true"
