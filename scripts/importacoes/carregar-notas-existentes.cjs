@@ -99,6 +99,95 @@ async function carregarNotasExistentes(
     return resposta;
   }
 
+  // ajustes_notas.id e BIGINT, diferentemente dos UUID
+  // usados nos outros catalogos. Paginar por ordem numerica.
+  async function consultarAjustes(idsNotas) {
+    const encontrados = [];
+    const vistos = new Set();
+
+    function idNumerico(valor) {
+      if (
+        typeof valor === "number" &&
+        (!Number.isSafeInteger(valor) || valor <= 0)
+      ) {
+        throw new Error("ID numerico inseguro.");
+      }
+
+      if (
+        typeof valor !== "number" &&
+        (typeof valor !== "string" ||
+          !/^[1-9][0-9]*$/.test(valor))
+      ) {
+        throw new Error("ID de ajuste invalido.");
+      }
+
+      const numero = BigInt(valor);
+
+      if (numero <= 0n) {
+        throw new Error("ID de ajuste invalido.");
+      }
+
+      return numero;
+    }
+
+    for (const parte of lotes(idsNotas)) {
+      let total = null;
+      let anterior = null;
+      let inicio = 0;
+
+      while (true) {
+        const { data, count, error } = await cliente
+          .from("ajustes_notas")
+          .select("id,nota_mensal_id", { count: "exact" })
+          .in("nota_mensal_id", parte)
+          .order("id", { ascending: true })
+          .range(inicio, inicio + 499);
+
+        if (
+          error ||
+          !Array.isArray(data) ||
+          !Number.isSafeInteger(count) ||
+          count < 0 ||
+          count > 20000 ||
+          (total !== null && count !== total)
+        ) {
+          throw new Error("Consulta de ajustes inconsistente.");
+        }
+
+        if (total === null) total = count;
+
+        const esperado = Math.min(500, total - inicio);
+
+        if (data.length !== esperado) {
+          throw new Error("Pagina de ajustes incompleta.");
+        }
+
+        for (const ajuste of data) {
+          const id = idNumerico(ajuste?.id);
+          const chave = id.toString();
+
+          if (
+            anterior !== null && id <= anterior ||
+            vistos.has(chave) ||
+            !parte.includes(ajuste?.nota_mensal_id)
+          ) {
+            throw new Error("Historico de ajustes inconsistente.");
+          }
+
+          vistos.add(chave);
+          anterior = id;
+          encontrados.push(ajuste);
+        }
+
+        inicio += data.length;
+
+        if (inicio === total) break;
+      }
+    }
+
+    return encontrados;
+  }
+
   const notasBrutas = await consultar(
     "notas_mensais",
     [
@@ -123,12 +212,7 @@ async function carregarNotasExistentes(
   const idsNotas = notas.map(n => n.id);
 
   const ajustes = idsNotas.length
-    ? await consultar(
-        "ajustes_notas",
-        "id,nota_mensal_id",
-        "nota_mensal_id",
-        idsNotas
-      )
+    ? await consultarAjustes(idsNotas)
     : [];
 
   // O cliente mantém RLS; não certifica inexistência global.

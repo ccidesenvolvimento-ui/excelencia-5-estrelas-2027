@@ -36,7 +36,7 @@ for (const id of ids) {
 }
 
 const ajustes = [{
-  id: "ajuste-001",
+  id: 1,
   nota_mensal_id: notas.find(
     n =>
       n.colaborador_id === ids[0] &&
@@ -111,9 +111,14 @@ function clienteFicticio(opcoes = {}) {
             );
           }
 
-          dados = [...dados].sort(
-            (a, b) => a.id.localeCompare(b.id)
-          );
+          dados = [...dados].sort((a, b) => {
+            if (tabela === "ajustes_notas") {
+              const x = BigInt(a.id);
+              const y = BigInt(b.id);
+              return x < y ? -1 : x > y ? 1 : 0;
+            }
+            return a.id.localeCompare(b.id);
+          });
 
           if (opcoes.erro && tabela === opcoes.erro) {
             return {
@@ -183,6 +188,40 @@ async function executar() {
   assert.equal(comparacao.novasPotenciais, 0);
   assert.equal(comparacao.podeGravar, false);
   assert.equal(comparacao.gravacaoExecutada, false);
+
+  // Multiplos ajustes em uma mesma nota sao permitidos.
+  // Confirma paginacao por BIGINT acima de 500 registros.
+  const ajusteOriginal = ajustes[0];
+
+  for (let id = 2; id <= 551; id++) {
+    ajustes.push({
+      id: String(id),
+      nota_mensal_id: ajusteOriginal.nota_mensal_id,
+    });
+  }
+
+  const clienteMuitosAjustes = clienteFicticio();
+
+  const resultadoMuitosAjustes =
+    await carregarNotasExistentes(
+      clienteMuitosAjustes,
+      "produtividade",
+      registros
+    );
+
+  assert.equal(resultadoMuitosAjustes.ajustes.length, 551);
+
+  assert.ok(
+    clienteMuitosAjustes.consultas.filter(
+      c => c.tabela === "ajustes_notas"
+    ).length >= 2
+  );
+
+  ajustes.splice(1);
+
+  console.log(
+    "APROVADO: 551 ajustes paginados em ordem numerica."
+  );
 
   await assert.rejects(
     carregarNotasExistentes(
