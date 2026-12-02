@@ -58,6 +58,8 @@ jobs:
           node scripts/testar-importacoes-notas-xlsx.cjs
           node scripts/testar-modelos-oficiais-xlsx.cjs
           node scripts/testar-conciliacao-notas.cjs
+          node scripts/testar-comparacao-notas-existentes.cjs
+          node scripts/testar-carregamento-notas-existentes.cjs
 
       - name: Compilar aplicacao Next Node
         run: npm run build

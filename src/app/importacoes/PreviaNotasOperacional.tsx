@@ -26,6 +26,21 @@ type Resultado = {
   podeConfirmar: false;
   gravacaoExecutada: false;
   aviso: string;
+  comparacaoNotas: {
+    total: number;
+    novasPotenciais: number;
+    inalteradas: number;
+    conflitos: number;
+    protegidasPorAjuste: number;
+    erros: Array<{
+      competencia: string | null;
+      problemas: string[];
+    }>;
+    errosOmitidos: number;
+    coberturaGlobalVerificada: false;
+    podeGravar: false;
+    gravacaoExecutada: false;
+  };
   conciliacao: {
     total: number;
     conciliados: number;
@@ -114,6 +129,17 @@ export default function PreviaNotasOperacional() {
         previa.podeConfirmar !== false ||
         previa.gravacaoExecutada !== false ||
         !previa.conciliacao ||
+        !previa.comparacaoNotas ||
+        !Number.isSafeInteger(previa.comparacaoNotas.total) ||
+        !Number.isSafeInteger(previa.comparacaoNotas.novasPotenciais) ||
+        !Number.isSafeInteger(previa.comparacaoNotas.inalteradas) ||
+        !Number.isSafeInteger(previa.comparacaoNotas.conflitos) ||
+        !Number.isSafeInteger(previa.comparacaoNotas.protegidasPorAjuste) ||
+        !Number.isSafeInteger(previa.comparacaoNotas.errosOmitidos) ||
+        !Array.isArray(previa.comparacaoNotas.erros) ||
+        previa.comparacaoNotas.coberturaGlobalVerificada !== false ||
+        previa.comparacaoNotas.podeGravar !== false ||
+        previa.comparacaoNotas.gravacaoExecutada !== false ||
         !Number.isSafeInteger(previa.conciliacao.total) ||
         !Number.isSafeInteger(previa.conciliacao.conciliados) ||
         !Number.isSafeInteger(previa.conciliacao.bloqueados) ||
@@ -163,6 +189,27 @@ export default function PreviaNotasOperacional() {
         )
       ) {
         throw new Error("Conciliação inconsistente.");
+      }
+
+      if (
+        previa.comparacaoNotas.total !==
+          previa.conciliacao.conciliados ||
+        previa.comparacaoNotas.novasPotenciais < 0 ||
+        previa.comparacaoNotas.inalteradas < 0 ||
+        previa.comparacaoNotas.conflitos < 0 ||
+        previa.comparacaoNotas.protegidasPorAjuste < 0 ||
+        previa.comparacaoNotas.novasPotenciais +
+          previa.comparacaoNotas.inalteradas +
+          previa.comparacaoNotas.conflitos !==
+          previa.comparacaoNotas.total ||
+        previa.comparacaoNotas.protegidasPorAjuste >
+          previa.comparacaoNotas.conflitos ||
+        previa.comparacaoNotas.errosOmitidos < 0 ||
+        previa.comparacaoNotas.erros.length +
+          previa.comparacaoNotas.errosOmitidos !==
+          previa.comparacaoNotas.conflitos
+      ) {
+        throw new Error("Comparação de notas inconsistente.");
       }
 
       setResultado(previa as Resultado);
@@ -322,6 +369,42 @@ export default function PreviaNotasOperacional() {
               <p>
                 Mais {resultado.conciliacao.errosOmitidos}{" "}
                 divergências não exibidas.
+              </p>
+            )}
+
+            <h3>Notas existentes e ajustes</h3>
+            <p>
+              <strong>Novas potenciais:</strong>{" "}
+              {resultado.comparacaoNotas.novasPotenciais}
+            </p>
+            <p>
+              <strong>Notas inalteradas:</strong>{" "}
+              {resultado.comparacaoNotas.inalteradas}
+            </p>
+            <p>
+              <strong>Conflitos:</strong>{" "}
+              {resultado.comparacaoNotas.conflitos}
+            </p>
+            <p>
+              <strong>Protegidas por ajuste:</strong>{" "}
+              {resultado.comparacaoNotas.protegidasPorAjuste}
+            </p>
+
+            {resultado.comparacaoNotas.erros.length > 0 && (
+              <ul>
+                {resultado.comparacaoNotas.erros.map((item, i) => (
+                  <li key={`nota-${i}`}>
+                    {item.competencia ?? "Competência não definida"}:
+                    {" "}{item.problemas.join("; ")}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {resultado.comparacaoNotas.errosOmitidos > 0 && (
+              <p>
+                Mais {resultado.comparacaoNotas.errosOmitidos}{" "}
+                conflitos não exibidos.
               </p>
             )}
 

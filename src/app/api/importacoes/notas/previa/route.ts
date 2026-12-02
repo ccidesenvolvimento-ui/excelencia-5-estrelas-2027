@@ -253,6 +253,13 @@ export async function POST(request: NextRequest) {
         total: number;
         conciliados: number;
         bloqueados: number;
+        registros: Array<{
+          colaboradorId: string;
+          filialId: string;
+          competencia: string;
+          nota: number;
+          fonteDirigibilidade: string | null;
+        }>;
         erros: Array<{
           linha: number;
           problemas: string[];
@@ -262,7 +269,11 @@ export async function POST(request: NextRequest) {
       };
     };
 
-    let conciliacao;
+    type ResultadoConciliacao = ReturnType<
+      typeof conciliarNotas
+    >;
+
+    let conciliacao: ResultadoConciliacao;
 
     try {
       const catalogos =
@@ -317,6 +328,101 @@ export async function POST(request: NextRequest) {
       }, 503);
     }
 
+    const {
+      carregarNotasExistentes,
+    } = require("../../../../../../scripts/importacoes/carregar-notas-existentes.cjs") as {
+      carregarNotasExistentes: (
+        cliente: unknown,
+        tipo: string,
+        registros: ResultadoConciliacao["registros"]
+      ) => Promise<{
+        notas: Array<Record<string, unknown>>;
+        ajustes: Array<Record<string, unknown>>;
+        coberturaGlobalVerificada: false;
+        somenteLeitura: true;
+      }>;
+    };
+
+    const {
+      compararNotasExistentes,
+    } = require("../../../../../../scripts/importacoes/comparar-notas-existentes.cjs") as {
+      compararNotasExistentes: (
+        tipo: string,
+        registros: ResultadoConciliacao["registros"],
+        notas: Array<Record<string, unknown>>,
+        ajustes: Array<Record<string, unknown>>
+      ) => {
+        total: number;
+        novasPotenciais: number;
+        inalteradas: number;
+        conflitos: number;
+        protegidasPorAjuste: number;
+        erros: Array<{
+          colaboradorId: string | null;
+          competencia: string | null;
+          problemas: string[];
+        }>;
+        coberturaGlobalVerificada: false;
+        podeGravar: false;
+        gravacaoExecutada: false;
+      };
+    };
+
+    let comparacaoNotas = {
+      total: 0,
+      novasPotenciais: 0,
+      inalteradas: 0,
+      conflitos: 0,
+      protegidasPorAjuste: 0,
+      erros: [] as Array<{
+        colaboradorId: string | null;
+        competencia: string | null;
+        problemas: string[];
+      }>,
+      coberturaGlobalVerificada: false as const,
+      podeGravar: false as const,
+      gravacaoExecutada: false as const,
+    };
+
+    try {
+      if (conciliacao.registros.length > 0) {
+        const existentes = await carregarNotasExistentes(
+          cliente,
+          tipo,
+          conciliacao.registros
+        );
+
+        if (
+          existentes.somenteLeitura !== true ||
+          existentes.coberturaGlobalVerificada !== false
+        ) {
+          throw new Error("Consulta inconsistente.");
+        }
+
+        comparacaoNotas = compararNotasExistentes(
+          tipo,
+          conciliacao.registros,
+          existentes.notas,
+          existentes.ajustes
+        );
+      }
+
+      if (
+        comparacaoNotas.total !== conciliacao.conciliados ||
+        comparacaoNotas.novasPotenciais +
+          comparacaoNotas.inalteradas +
+          comparacaoNotas.conflitos !== comparacaoNotas.total ||
+        comparacaoNotas.podeGravar !== false ||
+        comparacaoNotas.gravacaoExecutada !== false
+      ) {
+        throw new Error("Comparação inconsistente.");
+      }
+    } catch {
+      return resposta({
+        erro: "Não foi possível verificar notas e ajustes existentes.",
+      }, 503);
+    }
+
     return resposta({
       tipo,
       total: resultado.total,
@@ -340,10 +446,29 @@ export async function POST(request: NextRequest) {
         podeGravar: false,
         gravacaoExecutada: false,
       },
+      comparacaoNotas: {
+        total: comparacaoNotas.total,
+        novasPotenciais: comparacaoNotas.novasPotenciais,
+        inalteradas: comparacaoNotas.inalteradas,
+        conflitos: comparacaoNotas.conflitos,
+        protegidasPorAjuste:
+          comparacaoNotas.protegidasPorAjuste,
+        erros: comparacaoNotas.erros.slice(0, 50).map(e => ({
+          competencia: e.competencia,
+          problemas: e.problemas,
+        })),
+        errosOmitidos: Math.max(
+          0,
+          comparacaoNotas.erros.length - 50
+        ),
+        coberturaGlobalVerificada: false,
+        podeGravar: false,
+        gravacaoExecutada: false,
+      },
       podeConfirmar: false,
       gravacaoExecutada: false,
       aviso:
-        "Prévia conciliada apenas nas filiais autorizadas. Não comprova cobertura global, histórico de categorias ou inexistência de ajustes administrativos. Nenhum dado foi gravado.",
+        "Prévia restrita às filiais autorizadas. Novas notas são apenas potenciais; RLS não comprova ausência global. Histórico de categorias e autorização transacional ainda pendentes.",
     }, 200);
   } catch {
     return resposta({
