@@ -376,6 +376,14 @@ jobs:
 
           echo "APROVADO: confirmacao atomica com preparacao persistida."
 
+          echo "Validando identidades restritas de confirmacao..."
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/57_papeis_confirmacao_preparada_ci.sql
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/58_testar_papeis_confirmacao_preparada_ci.sql
+
+          echo "APROVADO: identidades restritas de confirmacao."
+
           echo "Executando concorrencia de notas no CI..."
           bash scripts/testar-concorrencia-notas-ci.sh
           echo "Testando concorrencia de envelopes no CI..."
