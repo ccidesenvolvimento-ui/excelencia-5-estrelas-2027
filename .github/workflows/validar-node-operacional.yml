@@ -111,7 +111,9 @@ jobs:
             docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 < "$sql"
           done
 
-          echo "APROVADO: RLS e RPC RH0034."
+          echo "Executando concorrencia de notas no CI..."
+          bash scripts/testar-concorrencia-notas-ci.sh
+          echo "APROVADO: RLS, RPC e concorrencia de notas."
       - name: Testar bloqueio HTTP da RH0034 em localhost
         shell: bash
         env:
