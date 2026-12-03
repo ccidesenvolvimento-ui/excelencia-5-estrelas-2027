@@ -39,20 +39,67 @@ assert.doesNotMatch(sql, /\bGRANT\s+EXECUTE\b/i);
 
 console.log("APROVADO: RPC sem GRANT de execucao.");
 
-// A rota HTTP deve continuar bloqueada.
+// A rota candidata deve bloquear qualquer
+// confirmacao fora do CI descartavel.
+
 assert.match(
   confirmar,
-  /export async function POST\(\)\s*\{\s*return bloqueada\(\);\s*\}/
+  /export async function POST\(request: NextRequest\)/
 );
 
-assert.match(confirmar, /status:\s*403/);
+assert.match(
+  confirmar,
+  /if \(!confirmacaoCiHabilitada\(\)\)/
+);
+
 assert.match(confirmar, /podeConfirmar:\s*false/);
 assert.match(confirmar, /gravacaoExecutada:\s*false/);
 
-assert.doesNotMatch(confirmar, /\.rpc\s*\(/);
-assert.doesNotMatch(confirmar, /process\.env/);
+assert(
+  confirmar.indexOf(
+    "if (!confirmacaoCiHabilitada())"
+  ) < confirmar.indexOf(
+    "await verificarUsuarioSupabase()"
+  )
+);
 
-console.log("APROVADO: confirmacao HTTP bloqueada.");
+assert.match(
+  confirmar,
+  /await obterContextoCorporativo\(\)/
+);
+
+assert.match(
+  confirmar,
+  /\.rpc\(\s*"pode_importar_tipo"/
+);
+
+assert.match(
+  confirmar,
+  /await orquestrarPreparacaoConfirmacaoNotas\(/
+);
+
+assert.match(
+  confirmar,
+  /await confirmarNotasServidor\(/
+);
+
+assert.doesNotMatch(
+  confirmar,
+  /confirmar_importacao_notas_pilares/
+);
+
+assert.doesNotMatch(
+  confirmar,
+  /request\.json\(\)|request\.formData\(\)/
+);
+
+console.log(
+  "APROVADO: confirmacao HTTP restrita ao CI."
+);
+
+console.log(
+  "APROVADO: autorizacao e reconstrucao preservadas."
+);
 
 // A preparacao nao pode autorizar gravacao.
 assert.match(preparar, /podeConfirmar:\s*false/);
