@@ -79,6 +79,9 @@ jobs:
           node scripts/testar-persistencia-envelope-notas.cjs
           node scripts/testar-gateway-postgresql-preparacoes.cjs
           node scripts/testar-gateway-postgresql-confirmacao.cjs
+          node scripts/testar-configuracao-postgresql-piloto.cjs
+          node scripts/testar-conexao-postgresql-piloto.cjs
+          node scripts/testar-conectar-postgresql-piloto.cjs
           node scripts/testar-bloqueio-confirmacao-notas.cjs
           node scripts/testar-contrato-confirmacao-notas.cjs
           node scripts/testar-contrato-confirmacao-interface.cjs
