@@ -403,6 +403,10 @@ jobs:
           test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
           test -z "${SUPABASE_PROJECT_REF:-}"
 
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/64_isolar_executor_importacao_notas_ci.sql
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/65_testar_executor_importacao_notas_ci.sql
+
           docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < db/homologacao/59_testar_execucao_confirmador_ci.sql
 
           echo "APROVADO: execucao efetiva com papel confirmador."
@@ -1128,6 +1132,8 @@ jobs:
             supabase/migrations/20261202000200_confirmacao_notas_pilares.sql \
             db/homologacao/55_candidata_confirmacao_preparada_notas.sql \
             db/homologacao/57_papeis_confirmacao_preparada_ci.sql \
+            db/homologacao/64_isolar_executor_importacao_notas_ci.sql \
+            db/homologacao/65_testar_executor_importacao_notas_ci.sql \
             db/homologacao/61_fixture_confirmacao_http_ci.sql
           do
             docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < "$sql"
