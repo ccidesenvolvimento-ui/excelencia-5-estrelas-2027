@@ -1,6 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+
+import {
+  avaliarConfirmacaoInterface,
+  interpretarConfirmacaoInterface,
+  type ComprovanteConfirmacao,
+} from "@/lib/contrato-confirmacao-interface";
 import { BlocoTitulo, Cabecalho } from "@/components/Elementos";
 import { modelos } from "@/lib/modelos";
 
@@ -74,6 +85,12 @@ type Preparacao = {
 const MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+const CHAVE_PENDENCIA =
+  "excelencia2027.confirmacao-notas-pendente.v1";
+
+const AMBIENTE_TESTE =
+  process.env.NEXT_PUBLIC_EXCELENCIA_CONFIRMACAO_CI_ENABLED === "true";
+
 export default function PreviaNotasOperacional() {
   const [tipo, setTipo] = useState<Tipo>("produtividade");
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -86,7 +103,116 @@ export default function PreviaNotasOperacional() {
   const [erroPreparacao, setErroPreparacao] =
     useState("");
 
-  const ocupado = carregando || preparando;
+  const [confirmando, setConfirmando] = useState(false);
+  const [ciencia, setCiencia] = useState(false);
+  const [agora, setAgora] = useState(0);
+
+  const [comprovante, setComprovante] =
+    useState<ComprovanteConfirmacao | null>(null);
+
+  const [erroConfirmacao, setErroConfirmacao] = useState("");
+  const [necessitaConciliacao, setNecessitaConciliacao] =
+    useState(false);
+
+  const [armazenamentoVerificado, setArmazenamentoVerificado] =
+    useState(false);
+
+  const [referenciaPendente, setReferenciaPendente] =
+    useState("");
+
+  const confirmacaoEmCurso = useRef(false);
+
+  const ocupado = carregando || preparando || confirmando;
+
+  const bloqueioImportacao =
+    necessitaConciliacao || !armazenamentoVerificado;
+
+  useEffect(() => {
+    setAgora(Date.now());
+
+    function verificarPendencia() {
+      try {
+        const pendencia = localStorage.getItem(CHAVE_PENDENCIA);
+
+        if (pendencia !== null) {
+          setNecessitaConciliacao(true);
+
+          try {
+            const dados = JSON.parse(pendencia);
+
+            if (
+              typeof dados.preparacaoId === "string" &&
+              /^[a-f0-9]{32}$/.test(dados.preparacaoId)
+            ) {
+              setReferenciaPendente(dados.preparacaoId);
+            }
+          } catch {
+            // Marcador inconsistente também exige conciliação.
+          }
+        }
+
+        setArmazenamentoVerificado(true);
+      } catch {
+        setNecessitaConciliacao(true);
+        setArmazenamentoVerificado(false);
+      }
+    }
+
+    verificarPendencia();
+
+    const timer = window.setInterval(
+      () => setAgora(Date.now()),
+      1000
+    );
+
+    function armazenamentoAlterado(evento: StorageEvent) {
+      if (
+        evento.key === CHAVE_PENDENCIA ||
+        evento.key === null
+      ) {
+        verificarPendencia();
+      }
+    }
+
+    window.addEventListener(
+      "storage",
+      armazenamentoAlterado
+    );
+
+    return () => {
+      window.clearInterval(timer);
+
+      window.removeEventListener(
+        "storage",
+        armazenamentoAlterado
+      );
+    };
+  }, []);
+
+  const estadoConfirmacao =
+    avaliarConfirmacaoInterface(preparacao, {
+      ambienteTesteAutorizado:
+        AMBIENTE_TESTE && armazenamentoVerificado,
+      cienciaResponsavel: ciencia,
+      ocupado,
+      confirmacaoAnterior: comprovante !== null,
+      necessitaConciliacao,
+      agora,
+    });
+
+  const segundosRestantes =
+    preparacao?.expiraEm !== undefined
+      ? Math.max(
+          0,
+          Math.ceil((preparacao.expiraEm - agora) / 1000)
+        )
+      : null;
+
+  function limparEstadoConfirmacao() {
+    setCiencia(false);
+    setComprovante(null);
+    setErroConfirmacao("");
+  }
 
   const loteElegivel =
     resultado !== null &&
@@ -103,7 +229,14 @@ export default function PreviaNotasOperacional() {
   async function analisar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
 
-    if (!arquivo || ocupado) return;
+    if (
+      !arquivo ||
+      ocupado ||
+      bloqueioImportacao ||
+      confirmacaoEmCurso.current
+    ) return;
+
+    limparEstadoConfirmacao();
 
     setResultado(null);
     setErro("");
@@ -263,9 +396,19 @@ export default function PreviaNotasOperacional() {
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
   async function prepararImportacao() {
-    if (!arquivo || !loteElegivel || ocupado || !resultado) {
+    if (
+      !arquivo ||
+      !loteElegivel ||
+      ocupado ||
+      !resultado ||
+      bloqueioImportacao ||
+      comprovante ||
+      confirmacaoEmCurso.current
+    ) {
       return;
     }
+
+    limparEstadoConfirmacao();
 
     const quantidadeEsperada = resultado.total;
 
@@ -351,6 +494,7 @@ export default function PreviaNotasOperacional() {
         );
       }
 
+      setAgora(Date.now());
       setPreparacao(p as Preparacao);
 
     } catch (falha) {
@@ -364,6 +508,161 @@ export default function PreviaNotasOperacional() {
     }
   }
 
+
+  async function confirmarImportacao() {
+
+    if (
+      !arquivo ||
+      !preparacao ||
+      preparacao.tipo !== tipo ||
+      !preparacao.preparacaoId ||
+      confirmacaoEmCurso.current ||
+      bloqueioImportacao
+    ) {
+      return;
+    }
+
+    const avaliacao = avaliarConfirmacaoInterface(
+      preparacao,
+      {
+        ambienteTesteAutorizado:
+          AMBIENTE_TESTE && armazenamentoVerificado,
+        cienciaResponsavel: ciencia,
+        ocupado,
+        confirmacaoAnterior: comprovante !== null,
+        necessitaConciliacao,
+        agora: Date.now(),
+      }
+    );
+
+    if (!avaliacao.habilitada) {
+      setErroConfirmacao(avaliacao.motivo);
+      return;
+    }
+
+    const esperada = {
+      tipo,
+      preparacaoId: preparacao.preparacaoId,
+      quantidade: preparacao.quantidade,
+    };
+
+    confirmacaoEmCurso.current = true;
+    setConfirmando(true);
+    setErroConfirmacao("");
+
+    try {
+      // Registrar a pendência antes de enviar a requisição.
+      // Não armazenar XLSX, nomes, matrículas ou credenciais.
+
+      if (localStorage.getItem(CHAVE_PENDENCIA) !== null) {
+        setNecessitaConciliacao(true);
+        confirmacaoEmCurso.current = false;
+        return;
+      }
+
+      localStorage.setItem(
+        CHAVE_PENDENCIA,
+        JSON.stringify({
+          preparacaoId: esperada.preparacaoId,
+          tipo: esperada.tipo,
+          quantidade: esperada.quantidade,
+          iniciadoEm: Date.now(),
+        })
+      );
+
+      setReferenciaPendente(esperada.preparacaoId);
+
+    } catch {
+      setNecessitaConciliacao(true);
+      setErroConfirmacao(
+        "Não foi possível registrar a tentativa com segurança. " +
+        "Nenhuma solicitação de confirmação foi enviada."
+      );
+
+      confirmacaoEmCurso.current = false;
+      return;
+    } finally {
+      // Liberar somente se a tentativa não pôde prosseguir.
+      // A confirmação enviada mantém a trava até a resposta.
+      if (!confirmacaoEmCurso.current) {
+        setConfirmando(false);
+      }
+    }
+
+    try {
+      const parametros = new URLSearchParams({
+        tipo,
+        arquivo: arquivo.name,
+        preparacaoId: esperada.preparacaoId,
+      });
+
+      const resposta = await fetch(
+        `${base}/api/importacoes/notas/confirmar?${parametros}`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            "Content-Type": MIME,
+          },
+          body: arquivo,
+          signal: AbortSignal.timeout(30000),
+        }
+      );
+
+      const dados: unknown = await resposta.json();
+
+      const interpretacao =
+        interpretarConfirmacaoInterface(
+          resposta.status,
+          dados,
+          esperada
+        );
+
+      if (interpretacao.estado === "indeterminada") {
+        setNecessitaConciliacao(true);
+        setErroConfirmacao(interpretacao.mensagem);
+        return;
+      }
+
+      if (interpretacao.estado === "confirmada") {
+        setComprovante(interpretacao.comprovante);
+      } else {
+        setErroConfirmacao(interpretacao.mensagem);
+        setPreparacao(null);
+      }
+
+      // Somente retirar o marcador da própria tentativa
+      // após uma resposta conclusiva.
+
+      const marcador = JSON.parse(
+        localStorage.getItem(CHAVE_PENDENCIA) ?? "null"
+      );
+
+      if (
+        marcador?.preparacaoId !== esperada.preparacaoId
+      ) {
+        setNecessitaConciliacao(true);
+        return;
+      }
+
+      localStorage.removeItem(CHAVE_PENDENCIA);
+      setReferenciaPendente("");
+      setCiencia(false);
+
+    } catch {
+      setNecessitaConciliacao(true);
+
+      setErroConfirmacao(
+        "Não foi possível determinar o resultado da importação. " +
+        "Não reenvie a planilha antes da conciliação."
+      );
+
+    } finally {
+      confirmacaoEmCurso.current = false;
+      setConfirmando(false);
+    }
+  }
 
   return (
     <main className="importacoes-fase5">
@@ -414,8 +713,9 @@ export default function PreviaNotasOperacional() {
               <select
                 id="notas-tipo"
                 value={tipo}
-                disabled={ocupado}
+                disabled={ocupado || bloqueioImportacao}
                 onChange={evento => {
+                  limparEstadoConfirmacao();
                   setTipo(evento.target.value as Tipo);
                   setResultado(null);
                   setErro("");
@@ -437,8 +737,9 @@ export default function PreviaNotasOperacional() {
                 id="notas-arquivo"
                 type="file"
                 accept=".xlsx"
-                disabled={ocupado}
+                disabled={ocupado || bloqueioImportacao}
                 onChange={evento => {
+                  limparEstadoConfirmacao();
                   setArquivo(evento.target.files?.[0] ?? null);
                   setResultado(null);
                   setErro("");
@@ -452,11 +753,35 @@ export default function PreviaNotasOperacional() {
           <button
             type="submit"
             className="botao"
-            disabled={!arquivo || ocupado}
+            disabled={
+              !arquivo || ocupado || bloqueioImportacao
+            }
           >
             {carregando ? "Analisando..." : "Analisar planilha"}
           </button>
         </form>
+
+        {necessitaConciliacao && (
+          <div className="bloco-info" role="alert">
+            <h3>Confirmação pendente de conciliação</h3>
+
+            <p>
+              Não reenvie a planilha. Solicite a conferência
+              do resultado ao administrador responsável.
+            </p>
+
+            {referenciaPendente && (
+              <p>
+                Referência da preparação:{" "}
+                <code>{referenciaPendente}</code>
+              </p>
+            )}
+
+            <p>
+              Novas importações estão bloqueadas nesta tela.
+            </p>
+          </div>
+        )}
 
         {erro && <p role="alert">{erro}</p>}
 
@@ -551,12 +876,12 @@ export default function PreviaNotasOperacional() {
               </p>
             )}
 
-            <p>
-              <strong>Importação não confirmada.</strong>{" "}
-              A conciliação cobre somente filiais autorizadas.
-              Notas existentes, ajustes administrativos e histórico
-              de categorias ainda exigem validação.
-            </p>
+            {!comprovante && !necessitaConciliacao && (
+              <p>
+                <strong>Importação não confirmada.</strong>{" "}
+                A confirmação exige nova validação transacional.
+              </p>
+            )}
 
 
             <div className="bloco-info">
@@ -575,6 +900,8 @@ export default function PreviaNotasOperacional() {
                   !loteElegivel ||
                   !arquivo ||
                   ocupado ||
+                  bloqueioImportacao ||
+                  comprovante !== null ||
                   preparacao !== null
                 }
                 onClick={prepararImportacao}
@@ -586,6 +913,34 @@ export default function PreviaNotasOperacional() {
 
               {erroPreparacao && (
                 <p role="alert">{erroPreparacao}</p>
+              )}
+
+              {erroConfirmacao && (
+                <p role="alert">{erroConfirmacao}</p>
+              )}
+
+              {comprovante && (
+                <div className="bloco-info" role="status">
+                  <h3>Importação confirmada</h3>
+
+                  <p>
+                    <strong>Registros gravados:</strong>{" "}
+                    {comprovante.inseridos}
+                  </p>
+
+                  <p>
+                    <strong>Protocolo:</strong>{" "}
+                    <code>{comprovante.importacaoId}</code>
+                  </p>
+
+                  <p>
+                    Gravação confirmada pelo servidor.
+                  </p>
+
+                  <p>
+                    Ambiente descartável de testes.
+                  </p>
+                </div>
               )}
 
               {preparacao && (
@@ -618,16 +973,93 @@ export default function PreviaNotasOperacional() {
                   )}
 
                   <p>
-                    <strong>Nenhuma nota foi gravada.</strong>
-                    {" "}A confirmação operacional permanece
-                    desabilitada.
+                    <strong>Arquivo:</strong>{" "}
+                    {arquivo?.name}
                   </p>
+
+                  <p>
+                    <strong>Pilar:</strong>{" "}
+                    {tipo}
+                  </p>
+
+                  {!comprovante &&
+                    !confirmando &&
+                    !necessitaConciliacao && (
+                      <p>
+                        Nenhuma nota foi gravada
+                        nesta preparação.
+                      </p>
+                  )}
+
+                  {segundosRestantes !== null &&
+                    !comprovante && (
+                      <p>
+                        <strong>Tempo restante:</strong>{" "}
+                        {Math.floor(segundosRestantes / 60)}m{" "}
+                        {String(segundosRestantes % 60)
+                          .padStart(2, "0")}s
+                      </p>
+                  )}
+
+                  {AMBIENTE_TESTE &&
+                    preparacao.persistenciaConfirmada === true &&
+                    !comprovante &&
+                    !necessitaConciliacao && (
+                    <div>
+                      <p>
+                        Confirmação disponível exclusivamente
+                        no ambiente descartável de testes.
+                      </p>
+
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={ciencia}
+                          disabled={
+                            ocupado ||
+                            bloqueioImportacao ||
+                            segundosRestantes === 0
+                          }
+                          onChange={evento =>
+                            setCiencia(evento.target.checked)
+                          }
+                        />
+                        {" "}Revisei a planilha e estou ciente
+                        da inclusão das novas notas.
+                      </label>
+
+                      <button
+                        type="button"
+                        className="botao"
+                        disabled={
+                          !estadoConfirmacao.habilitada ||
+                          bloqueioImportacao
+                        }
+                        onClick={confirmarImportacao}
+                      >
+                        {confirmando
+                          ? "Confirmando..."
+                          : "Confirmar importação"}
+                      </button>
+                    </div>
+                  )}
+
+                  {!comprovante &&
+                    !necessitaConciliacao &&
+                    !estadoConfirmacao.habilitada && (
+                      <p>{estadoConfirmacao.motivo}</p>
+                  )}
 
                   <button
                     type="button"
                     className="botao botao-secundario"
-                    disabled={ocupado}
+                    disabled={
+                      ocupado ||
+                      bloqueioImportacao ||
+                      comprovante !== null
+                    }
                     onClick={() => {
+                      limparEstadoConfirmacao();
                       setPreparacao(null);
                       setErroPreparacao("");
                     }}

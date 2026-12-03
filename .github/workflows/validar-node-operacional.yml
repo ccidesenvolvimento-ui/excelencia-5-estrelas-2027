@@ -81,6 +81,7 @@ jobs:
           node scripts/testar-gateway-postgresql-confirmacao.cjs
           node scripts/testar-bloqueio-confirmacao-notas.cjs
           node scripts/testar-contrato-confirmacao-notas.cjs
+          node scripts/testar-contrato-confirmacao-interface.cjs
 
       - name: Compilar aplicacao Next Node
         run: npm run build
