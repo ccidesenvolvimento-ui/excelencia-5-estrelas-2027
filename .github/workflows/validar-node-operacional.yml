@@ -951,6 +951,9 @@ jobs:
 
           for sql in \
             db/homologacao/29_auth_uid_apenas_ci.sql \
+            supabase/migrations/20261106000100_rls_filiais_leitura.sql \
+            supabase/migrations/20261111000100_admin_importacoes_autorizacao.sql \
+            supabase/migrations/20261111000200_ajustes_administrativos_notas.sql \
             db/homologacao/50_candidata_migration_preparacoes.sql \
             db/homologacao/51_candidata_registro_preparacoes.sql \
             db/homologacao/53_papel_preparador_ci.sql
