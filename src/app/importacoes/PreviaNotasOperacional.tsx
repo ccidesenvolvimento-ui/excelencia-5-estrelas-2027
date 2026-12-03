@@ -56,6 +56,21 @@ type Resultado = {
   };
 };
 
+type Preparacao = {
+  tipo: string;
+  quantidade: number;
+  novasPotenciais: number;
+  sha256: string;
+  integridadeLocalVerificada: true;
+  coberturaGlobalVerificada: false;
+  necessitaRevalidacaoTransacional: true;
+  podeConfirmar: false;
+  gravacaoExecutada: false;
+  preparacaoId?: string;
+  expiraEm?: number;
+  persistenciaConfirmada?: true;
+};
+
 const MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -65,14 +80,35 @@ export default function PreviaNotasOperacional() {
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
+  const [preparando, setPreparando] = useState(false);
+  const [preparacao, setPreparacao] =
+    useState<Preparacao | null>(null);
+  const [erroPreparacao, setErroPreparacao] =
+    useState("");
+
+  const ocupado = carregando || preparando;
+
+  const loteElegivel =
+    resultado !== null &&
+    resultado.total > 0 &&
+    resultado.invalidos === 0 &&
+    resultado.conciliacao.bloqueados === 0 &&
+    resultado.conciliacao.conciliados === resultado.total &&
+    resultado.comparacaoNotas.total === resultado.total &&
+    resultado.comparacaoNotas.novasPotenciais === resultado.total &&
+    resultado.comparacaoNotas.inalteradas === 0 &&
+    resultado.comparacaoNotas.conflitos === 0 &&
+    resultado.comparacaoNotas.protegidasPorAjuste === 0;
 
   async function analisar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
 
-    if (!arquivo || carregando) return;
+    if (!arquivo || ocupado) return;
 
     setResultado(null);
     setErro("");
+    setPreparacao(null);
+    setErroPreparacao("");
 
     if (
       !arquivo.name.toLowerCase().endsWith(".xlsx") ||
@@ -87,7 +123,7 @@ export default function PreviaNotasOperacional() {
 
     try {
       const resposta = await fetch(
-        `/api/importacoes/notas/previa?tipo=${encodeURIComponent(tipo)}`,
+        `${base}/api/importacoes/notas/previa?tipo=${encodeURIComponent(tipo)}`,
         {
           method: "POST",
           credentials: "same-origin",
@@ -226,6 +262,109 @@ export default function PreviaNotasOperacional() {
 
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
+  async function prepararImportacao() {
+    if (!arquivo || !loteElegivel || ocupado || !resultado) {
+      return;
+    }
+
+    const quantidadeEsperada = resultado.total;
+
+    setPreparacao(null);
+    setErroPreparacao("");
+    setPreparando(true);
+
+    try {
+      const parametros = new URLSearchParams({
+        tipo,
+        arquivo: arquivo.name,
+      });
+
+      const resposta = await fetch(
+        `${base}/api/importacoes/notas/preparar?${parametros}`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            "Content-Type": MIME,
+          },
+          body: arquivo,
+        }
+      );
+
+      const dados: unknown = await resposta.json();
+
+      if (!resposta.ok) {
+        throw new Error(
+          dados &&
+          typeof dados === "object" &&
+          "erro" in dados &&
+          typeof dados.erro === "string"
+            ? dados.erro
+            : "Não foi possível preparar a importação."
+        );
+      }
+
+      if (!dados || typeof dados !== "object") {
+        throw new Error("Resposta de preparação inválida.");
+      }
+
+      const p = dados as Partial<Preparacao>;
+
+      if (
+        p.tipo !== tipo ||
+        p.quantidade !== quantidadeEsperada ||
+        p.novasPotenciais !== quantidadeEsperada ||
+        !Number.isSafeInteger(p.quantidade) ||
+        typeof p.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(p.sha256) ||
+        p.integridadeLocalVerificada !== true ||
+        p.coberturaGlobalVerificada !== false ||
+        p.necessitaRevalidacaoTransacional !== true ||
+        p.podeConfirmar !== false ||
+        p.gravacaoExecutada !== false
+      ) {
+        throw new Error(
+          "Resposta de preparação inconsistente."
+        );
+      }
+
+      if (p.persistenciaConfirmada === true) {
+        if (
+          typeof p.preparacaoId !== "string" ||
+          !/^[a-f0-9]{32}$/.test(p.preparacaoId) ||
+          typeof p.expiraEm !== "number" ||
+          !Number.isSafeInteger(p.expiraEm) ||
+          p.expiraEm <= Date.now()
+        ) {
+          throw new Error(
+            "Preparação persistida inválida ou expirada."
+          );
+        }
+      } else if (
+        p.preparacaoId !== undefined ||
+        p.expiraEm !== undefined ||
+        p.persistenciaConfirmada !== undefined
+      ) {
+        throw new Error(
+          "Estado de persistência inconsistente."
+        );
+      }
+
+      setPreparacao(p as Preparacao);
+
+    } catch (falha) {
+      setErroPreparacao(
+        falha instanceof Error
+          ? falha.message
+          : "Falha ao preparar a importação."
+      );
+    } finally {
+      setPreparando(false);
+    }
+  }
+
+
   return (
     <main className="importacoes-fase5">
       <Cabecalho
@@ -275,11 +414,13 @@ export default function PreviaNotasOperacional() {
               <select
                 id="notas-tipo"
                 value={tipo}
-                disabled={carregando}
+                disabled={ocupado}
                 onChange={evento => {
                   setTipo(evento.target.value as Tipo);
                   setResultado(null);
                   setErro("");
+                  setPreparacao(null);
+                  setErroPreparacao("");
                 }}
               >
                 {TIPOS.map(valor => (
@@ -296,11 +437,13 @@ export default function PreviaNotasOperacional() {
                 id="notas-arquivo"
                 type="file"
                 accept=".xlsx"
-                disabled={carregando}
+                disabled={ocupado}
                 onChange={evento => {
                   setArquivo(evento.target.files?.[0] ?? null);
                   setResultado(null);
                   setErro("");
+                  setPreparacao(null);
+                  setErroPreparacao("");
                 }}
               />
             </div>
@@ -309,7 +452,7 @@ export default function PreviaNotasOperacional() {
           <button
             type="submit"
             className="botao"
-            disabled={!arquivo || carregando}
+            disabled={!arquivo || ocupado}
           >
             {carregando ? "Analisando..." : "Analisar planilha"}
           </button>
@@ -414,6 +557,86 @@ export default function PreviaNotasOperacional() {
               Notas existentes, ajustes administrativos e histórico
               de categorias ainda exigem validação.
             </p>
+
+
+            <div className="bloco-info">
+              <h3>Preparação da importação</h3>
+
+              <p>
+                {loteElegivel
+                  ? "Todos os registros são candidatos a novas notas."
+                  : "A preparação exige um lote integralmente válido, conciliado e composto por novas notas."}
+              </p>
+
+              <button
+                type="button"
+                className="botao"
+                disabled={
+                  !loteElegivel ||
+                  !arquivo ||
+                  ocupado ||
+                  preparacao !== null
+                }
+                onClick={prepararImportacao}
+              >
+                {preparando
+                  ? "Preparando..."
+                  : "Preparar importação"}
+              </button>
+
+              {erroPreparacao && (
+                <p role="alert">{erroPreparacao}</p>
+              )}
+
+              {preparacao && (
+                <div role="status">
+                  <h3>Preparação validada</h3>
+
+                  <p>
+                    <strong>Registros preparados:</strong>{" "}
+                    {preparacao.quantidade}
+                  </p>
+
+                  <p>
+                    <strong>Integridade:</strong>{" "}
+                    Verificada no servidor.
+                  </p>
+
+                  <p>
+                    {preparacao.persistenciaConfirmada === true
+                      ? "Preparação temporária registrada no ambiente de testes."
+                      : "Preparação somente leitura, sem persistência."}
+                  </p>
+
+                  {preparacao.expiraEm !== undefined && (
+                    <p>
+                      <strong>Validade:</strong>{" "}
+                      {new Date(
+                        preparacao.expiraEm
+                      ).toLocaleTimeString("pt-BR")}
+                    </p>
+                  )}
+
+                  <p>
+                    <strong>Nenhuma nota foi gravada.</strong>
+                    {" "}A confirmação operacional permanece
+                    desabilitada.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="botao botao-secundario"
+                    disabled={ocupado}
+                    onClick={() => {
+                      setPreparacao(null);
+                      setErroPreparacao("");
+                    }}
+                  >
+                    Descartar preparação da tela
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </section>

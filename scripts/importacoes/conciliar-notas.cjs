@@ -10,6 +10,62 @@ function normalizar(valor) {
     .replace(/\s+/g, " ");
 }
 
+// Codigos numericos podem perder zeros no Excel.
+// A equivalencia nao altera o identificador cadastrado.
+
+function codigoEquivalente(a, b) {
+  const x = String(a ?? "").trim();
+  const y = String(b ?? "").trim();
+
+  if (!x || !y) return false;
+
+  if (x === y) return true;
+
+  if (/^\d+$/.test(x) && /^\d+$/.test(y)) {
+    return (
+      x.replace(/^0+(?=\d)/, "") ===
+      y.replace(/^0+(?=\d)/, "")
+    );
+  }
+
+  return false;
+}
+
+// A pesquisa ocorre exclusivamente no catalogo autorizado.
+// Todas as correspondencias sao consideradas para impedir
+// que uma filial ambigua seja escolhida automaticamente.
+
+function identificarFiliais(valor, filiais) {
+  if (typeof valor !== "string" || !valor.trim()) {
+    return [];
+  }
+
+  const entrada = valor.trim();
+
+  // Codigo numerico acompanhado do nome cadastrado.
+  const composto = entrada.match(
+    /^(\d+)\s*[-–—]\s*(.+)$/
+  );
+
+  if (composto) {
+    const [, codigo, nome] = composto;
+
+    return filiais.filter(f =>
+      codigoEquivalente(f.codigo, codigo) &&
+      normalizar(f.nome) === normalizar(nome)
+    );
+  }
+
+  // Codigo isolado ou nome completo cadastrado.
+  return filiais.filter(f =>
+    codigoEquivalente(f.codigo, entrada) ||
+    (
+      normalizar(entrada) !== "" &&
+      normalizar(f.nome) === normalizar(entrada)
+    )
+  );
+}
+
 function conciliarNotas(
   registros,
   filiais,
@@ -122,9 +178,9 @@ function conciliarNotas(
       problemas.push("Registro ou nota invalida.");
     }
 
-    const filiaisCorrespondentes = filiais.filter(f =>
-      String(f.codigo ?? "").trim() === registro?.filial?.trim() ||
-      normalizar(f.nome) === normalizar(registro?.filial)
+    const filiaisCorrespondentes = identificarFiliais(
+      registro?.filial,
+      filiais
     );
 
     if (filiaisCorrespondentes.length !== 1) {
