@@ -764,8 +764,14 @@ jobs:
 
           banco_persistencia_iniciado=0
           servidor_persistencia=""
+          servidor_confirmacao=""
 
           cleanup() {
+
+            if [ -n "$servidor_confirmacao" ]; then
+              kill "$servidor_confirmacao" 2>/dev/null || true
+              wait "$servidor_confirmacao" 2>/dev/null || true
+            fi
 
             if [ -n "$servidor_persistencia" ]; then
               kill "$servidor_persistencia" 2>/dev/null || true
@@ -1090,6 +1096,191 @@ jobs:
           echo "APROVADO: somente uma preparacao persistida."
           echo "APROVADO: requisicoes nao autorizadas sem registros adicionais."
           echo "APROVADO: confirmacao HTTP permanece bloqueada."
+
+
+          echo "Iniciando confirmacao HTTP integrada..."
+
+          test "${GITHUB_ACTIONS:-}" = "true"
+          test "${CI:-}" = "true"
+          test -n "${GITHUB_RUN_ID:-}"
+
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_PROJECT_REF:-}"
+          test -z "${DATABASE_URL:-}"
+
+          # Candidatas ja validadas no CI anterior.
+          for sql in \
+            supabase/migrations/20261202000200_confirmacao_notas_pilares.sql \
+            db/homologacao/55_candidata_confirmacao_preparada_notas.sql \
+            db/homologacao/57_papeis_confirmacao_preparada_ci.sql \
+            db/homologacao/61_fixture_confirmacao_http_ci.sql
+          do
+            docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 -c "SET excelencia.ci_descartavel = 'true'" -f /dev/stdin < "$sql"
+          done
+
+          export EXCELENCIA_CI_CONFIRMADOR_PASSWORD="$(openssl rand -hex 32)"
+
+          echo "::add-mask::$EXCELENCIA_CI_CONFIRMADOR_PASSWORD"
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T \
+            -e EXCELENCIA_CI_CONFIRMADOR_PASSWORD \
+            db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 <<'SQL'
+          \getenv senha EXCELENCIA_CI_CONFIRMADOR_PASSWORD
+
+          BEGIN;
+
+          CREATE ROLE excelencia_confirmador_gateway_ci
+            LOGIN NOINHERIT NOSUPERUSER
+            NOCREATEDB NOCREATEROLE
+            NOREPLICATION NOBYPASSRLS
+            PASSWORD :'senha';
+
+          GRANT excelencia_notas_confirmador_ci
+          TO excelencia_confirmador_gateway_ci;
+
+          COMMIT;
+          SQL
+
+          export EXCELENCIA_NOTAS_CONFIRMACAO_CI=true
+
+          LOG_CONFIRMACAO="${RUNNER_TEMP}/notas-confirmacao-http.log"
+
+          ./node_modules/.bin/next start \
+            --hostname 127.0.0.1 \
+            --port 3200 > "$LOG_CONFIRMACAO" 2>&1 &
+
+          servidor_confirmacao=$!
+
+          pronto_confirmacao=0
+
+          for i in $(seq 1 45); do
+            if ! kill -0 "$servidor_confirmacao" 2>/dev/null; then
+              cat "$LOG_CONFIRMACAO"
+              exit 1
+            fi
+
+            if curl --silent --fail \
+              --max-time 2 \
+              --output /dev/null \
+              http://127.0.0.1:3200/login; then
+              pronto_confirmacao=1
+              break
+            fi
+
+            sleep 1
+          done
+
+          test "$pronto_confirmacao" = "1"
+
+          if ! node scripts/testar-confirmacao-http-integrada-ci.cjs; then
+            cat "$LOG_CONFIRMACAO"
+            exit 1
+          fi
+
+          echo "Conferindo gravacao HTTP em conexao independente..."
+
+          docker compose --env-file .env.homologacao -f compose.homologacao.yml exec -T db psql -X -U excelencia5_app -d excelencia5_homologacao -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            v_usuario uuid :=
+              '71000000-0000-4000-8000-000000000001';
+
+            v_importacao uuid;
+          BEGIN
+            SELECT id INTO STRICT v_importacao
+            FROM public.importacoes
+            WHERE criado_por = v_usuario
+              AND arquivo_nome =
+                'confirmacao-http-integrada-ci.xlsx'
+              AND estado = 'confirmada';
+
+            IF (
+              SELECT count(*)
+              FROM public.importacoes
+              WHERE criado_por = v_usuario
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Importacoes adicionais';
+            END IF;
+
+            IF (
+              SELECT count(*)
+              FROM public.preparacoes_notas
+              WHERE usuario_id = v_usuario
+                AND importacao_id = v_importacao
+                AND consumido_em IS NOT NULL
+                AND consumido_em < expira_em
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Consumo inconsistente';
+            END IF;
+
+            IF (
+              SELECT count(*)
+              FROM public.preparacoes_notas
+            ) <> 2 THEN
+              RAISE EXCEPTION 'Preparacoes adicionais';
+            END IF;
+
+            IF (
+              SELECT count(*)
+              FROM public.preparacoes_notas
+              WHERE arquivo_nome = 'persistencia-http-ci.xlsx'
+                AND consumido_em IS NULL
+                AND importacao_id IS NULL
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Preparacao anterior alterada';
+            END IF;
+
+            IF (
+              SELECT count(*)
+              FROM public.notas_mensais
+              WHERE colaborador_id =
+                '71000000-0000-4000-8000-000000000023'
+                AND competencia = DATE '2027-01-01'
+                AND estrela = 'produtividade'
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Quantidade de notas inconsistente';
+            END IF;
+
+            IF (
+              SELECT count(*)
+              FROM public.notas_mensais
+              WHERE importacao_id = v_importacao
+                AND colaborador_id =
+                  '71000000-0000-4000-8000-000000000023'
+                AND competencia = DATE '2027-01-01'
+                AND estrela = 'produtividade'
+                AND nota = 88
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Nota adulterada ou ausente';
+            END IF;
+
+            IF (
+              SELECT count(*)
+              FROM public.auditoria
+              WHERE usuario_id = v_usuario
+                AND acao = 'importacao_nota_inclusao'
+                AND depois->>'importacao_id' =
+                  v_importacao::text
+            ) <> 1 THEN
+              RAISE EXCEPTION 'Auditoria inconsistente';
+            END IF;
+
+            RAISE NOTICE 'APROVADO: nota original 88 persistida';
+            RAISE NOTICE 'APROVADO: consumo unico da preparacao';
+            RAISE NOTICE 'APROVADO: importacao e auditoria vinculadas';
+            RAISE NOTICE 'APROVADO: preparacao anterior preservada';
+          END $$;
+          SQL
+
+          kill "$servidor_confirmacao"
+          wait "$servidor_confirmacao" 2>/dev/null || true
+          servidor_confirmacao=""
+
+          unset EXCELENCIA_CI_CONFIRMADOR_PASSWORD
+          unset EXCELENCIA_NOTAS_CONFIRMACAO_CI
+
+          echo "APROVADO: confirmacao HTTP integral no PostgreSQL descartavel."
 
           unset EXCELENCIA_CI_PG_PASSWORD
           unset EXCELENCIA_CI_PG_HOST
