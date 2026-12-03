@@ -16,6 +16,48 @@ assert.ok(!/\b(?:GATE LIBERADO|APROVADO PARA PRODUÇÃO|MERGE AUTORIZADO)\b/i.te
  "Gate não pode declarar autorização de produção");
 const next=fs.readFileSync("next.config.ts","utf8");
 assert.match(next,/output:\s*"export"/);
-assert.equal(fs.existsSync("src/app/api/ranking-efetivo/route.ts"),false);
+const rotaRanking=fs.readFileSync(
+ "src/app/api/ranking-efetivo/route.ts","utf8"
+);
+
+assert.match(
+ rotaRanking,
+ /export const runtime\s*=\s*"nodejs"/
+);
+
+assert.match(
+ rotaRanking,
+ /export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/
+);
+
+assert.doesNotMatch(
+ rotaRanking,
+ /\b(?:POST|PUT|PATCH|DELETE)\b/
+);
+
+const apiRanking=fs.readFileSync(
+ "src/server/api-ranking-efetivo.ts","utf8"
+);
+
+for(const flag of [
+ "EXCELENCIA_AUTH_GUARD_ENABLED",
+ "EXCELENCIA_RANKING_PREVIA_ENABLED",
+ "EXCELENCIA_INDICADORES_ENABLED",
+ "EXCELENCIA_RANKING_EXPORTACAO_ENABLED"
+]){
+ assert.ok(apiRanking.includes(flag));
+}
+
+assert.match(apiRanking,/no-store/);
+
+assert.equal(
+ fs.existsSync("src/app/ranking-efetivo-live/page.tsx"),
+ false
+);
+
+assert.equal(
+ fs.existsSync("src/app/api/ci-login/route.ts"),
+ false
+);
 assert.equal(fs.existsSync("src/app/api/ajustes-notas/route.ts"),false);
 console.log("✓ Gate de liberação permanece bloqueado e isolado");

@@ -53,6 +53,45 @@ test("Diagnóstico não é incluído em demo pública, nem cria rota",()=>{
  const preview=fs.readFileSync("src/server/templates/ranking-efetivo-page.tsx","utf8");
  assert.ok(handler.includes("diagnosticarProntidao"));
  assert.ok(preview.includes("Diagnóstico de prontidão"));
- assert.equal(fs.existsSync("src/app/api/ranking-efetivo/route.ts"),false);
+ {
+  const rotaIntegrada = fs.readFileSync(
+    "src/app/api/ranking-efetivo/route.ts",
+    "utf8"
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const runtime\s*=\s*"nodejs"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const dynamic\s*=\s*"force-dynamic"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/
+  );
+
+  assert.doesNotMatch(
+    rotaIntegrada,
+    /\b(?:POST|PUT|PATCH|DELETE)\b/
+  );
+
+  const apiProtegida = fs.readFileSync(
+    "src/server/api-ranking-efetivo.ts",
+    "utf8"
+  );
+
+  for(const flag of [
+    "EXCELENCIA_AUTH_GUARD_ENABLED",
+    "EXCELENCIA_RANKING_PREVIA_ENABLED"
+  ]) {
+    assert.ok(apiProtegida.includes(flag));
+  }
+
+  assert.ok(apiProtegida.includes("no-store"));
+ }
 });
 console.log(cont+" testes de prontidão aprovados");

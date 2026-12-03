@@ -11,23 +11,65 @@ teste("Deploy oficial mantém exportação estática explícita",()=>{
  assert.match(config,/output:\s*"export"/);
  assert.match(config,/\/excelencia-5-estrelas-2027/);
 });
-teste("Templates Node de homologação não aparecem como rotas persistentes",()=>{
+teste("Rotas Node permanecem restritas ao escopo de homologação",()=>{
  for(const file of [
-  "src/app/api/ranking-efetivo/route.ts",
   "src/app/ranking-efetivo-live/page.tsx",
   "src/app/api/ajustes-notas/route.ts",
   "src/app/ajustes-notas-live/page.tsx",
   "src/app/api/ci-login/route.ts"
  ])assert.equal(fs.existsSync(file),false,"Rota opt-in foi adicionada: "+file);
+ const integrada=ler("src/app/api/ranking-efetivo/route.ts");
+
+ assert.match(
+  integrada,
+  /export const runtime\s*=\s*"nodejs"/
+ );
+
+ assert.match(
+  integrada,
+  /export const dynamic\s*=\s*"force-dynamic"/
+ );
+
+ assert.match(
+  integrada,
+  /export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/
+ );
+
+ assert.doesNotMatch(
+  integrada,
+  /\b(?:POST|PUT|PATCH|DELETE)\b/
+ );
+
  const route=ler("src/server/templates/ranking-efetivo-route.ts");
  assert.match(route,/export const runtime\s*=\s*"nodejs"/);
 });
-teste("Endpoint da prévia exige as três flags e sessão autorizada",()=>{
+teste("Endpoint da prévia exige flags de leitura e sessão autorizada",()=>{
  const api=ler("src/server/api-ranking-efetivo.ts");
- for(const nome of ["EXCELENCIA_AUTH_GUARD_ENABLED","EXCELENCIA_AJUSTES_API_ENABLED","EXCELENCIA_RANKING_PREVIA_ENABLED"])
+ for(const nome of ["EXCELENCIA_AUTH_GUARD_ENABLED","EXCELENCIA_RANKING_PREVIA_ENABLED"])
   assert.ok(api.includes(nome),"Flag obrigatória ausente: "+nome);
  assert.match(api,/consultarBaseRankingEfetivo\(/);
  const leitura=ler("src/server/consulta-ranking-efetivo.ts");
+
+ assert.doesNotMatch(
+  api,
+  /EXCELENCIA_AJUSTES_API_ENABLED/
+ );
+
+ assert.doesNotMatch(
+  leitura,
+  /EXCELENCIA_AJUSTES_API_ENABLED/
+ );
+
+ assert.match(
+  leitura,
+  /EXCELENCIA_RANKING_PREVIA_ENABLED/
+ );
+
+ assert.match(
+  ler("src/server/api-ajustes-notas.ts"),
+  /EXCELENCIA_AJUSTES_API_ENABLED/
+ );
+
  assert.match(leitura,/cliente\.auth\.getUser\(\)/);
  assert.match(leitura,/lerTodasPaginas/);
  assert.ok(!/SUPABASE_SERVICE_ROLE_KEY|createClient\([^)]*service_role/i.test(leitura),

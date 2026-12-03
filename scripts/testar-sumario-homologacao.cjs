@@ -80,6 +80,45 @@ teste("UI de exportação permanece isolada e exige matriz recebida de API auten
  assert.match(page,/await import\("@\/lib\/sumario-homologacao"\)/);
  assert.match(exporter,/JSON.stringify\(gerarSumarioHomologacao\(matriz\)/);
  assert.ok(!exporter.includes("dados-demo"));
- assert.equal(fs.existsSync("src/app/api/ranking-efetivo/route.ts"),false);
+ {
+  const rotaIntegrada = fs.readFileSync(
+    "src/app/api/ranking-efetivo/route.ts",
+    "utf8"
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const runtime\s*=\s*"nodejs"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const dynamic\s*=\s*"force-dynamic"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/
+  );
+
+  assert.doesNotMatch(
+    rotaIntegrada,
+    /\b(?:POST|PUT|PATCH|DELETE)\b/
+  );
+
+  const apiProtegida = fs.readFileSync(
+    "src/server/api-ranking-efetivo.ts",
+    "utf8"
+  );
+
+  for(const flag of [
+    "EXCELENCIA_AUTH_GUARD_ENABLED",
+    "EXCELENCIA_RANKING_PREVIA_ENABLED"
+  ]) {
+    assert.ok(apiProtegida.includes(flag));
+  }
+
+  assert.ok(apiProtegida.includes("no-store"));
+ }
 });
 console.log(passed+" verificações do sumário de homologação aprovadas.");

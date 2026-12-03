@@ -4,7 +4,12 @@
  * Importante: filiais autorizadas NÃO representam o ranking global da empresa.
  */
 import "server-only";
+import { validarFiliaisRanking, type FilialRanking } from "../lib/identificacao-filiais-ranking";
 import { criarClienteAutenticadoServidor } from "@/lib/supabase/sessao-servidor";
+import {
+  obterContextoCorporativo,
+  possuiPermissaoCorporativa
+} from "@/lib/supabase/autorizacao-servidor";
 import { categorias, estrelas, type Estrela, type NotaRastreavel } from "@/lib/calculo-ranking";
 import { validarFerias, validarHistoricoCategorias, type FeriasRH, type HistoricoCategoriaRH } from "@/lib/dominio-rh-temporal";
 import { validarPenalizacoes, type PenalizacaoSeguranca } from "@/lib/conciliacao-seguranca";
@@ -34,6 +39,7 @@ export type BaseRankingAutorizada={
  escopo:"filiais-autorizadas";rankingOficial:false;
  colaboradores:ColaboradorBanco[];
  categorias:CategoriaBanco[];
+ filiais?:FilialRanking[];
  registros:RegistroCalculo[];
  /** Não confundir fonte não consultada com fonte lida e sem registros. */
  ferias?:FeriasRH[]; historicoCategorias?:HistoricoCategoriaRH[];
@@ -117,12 +123,56 @@ function alertasMetadados(
  return problemas;
 }
 
-export async function consultarBaseRankingEfetivo():Promise<BaseRankingAutorizada>{
- if(process.env.EXCELENCIA_AUTH_GUARD_ENABLED!=="true"||process.env.EXCELENCIA_AJUSTES_API_ENABLED!=="true")
+export async function consultarBaseRankingEfetivo(
+ finalidade: "visualizar" | "exportar" | "indicadores" = "visualizar"
+):Promise<BaseRankingAutorizada>{
+
+ if(
+  finalidade!=="visualizar" &&
+  finalidade!=="exportar" &&
+  finalidade!=="indicadores"
+ ){
+  throw new Error("Finalidade de consulta inválida");
+ }
+
+ if(process.env.EXCELENCIA_AUTH_GUARD_ENABLED!=="true"||process.env.EXCELENCIA_RANKING_PREVIA_ENABLED!=="true")
   throw new Error("Consulta Node de homologação desabilitada");
  const cliente=await criarClienteAutenticadoServidor();
  const usuario=await cliente.auth.getUser();
  if(usuario.error||!usuario.data.user)throw new Error("Sessão não autenticada");
+
+ // Sessao valida nao equivale a autorizacao corporativa.
+ const contexto = await obterContextoCorporativo();
+
+ if (
+  !contexto ||
+  contexto.usuarioId !== usuario.data.user.id ||
+  !possuiPermissaoCorporativa(
+   contexto,
+   finalidade === "indicadores"
+    ? "Visão geral:Visualizar"
+    : "Ranking e relatórios:Visualizar"
+  )
+ ) {
+  throw new Error("Acesso ao ranking não autorizado");
+ }
+
+ // Exportacao exige permissao adicional explicita.
+ // A verificacao ocorre antes de consultar notas,
+ // colaboradores ou demais fontes do ranking.
+
+ if (
+  finalidade === "exportar" &&
+  !possuiPermissaoCorporativa(
+   contexto,
+   "Ranking e relatórios:Exportar"
+  )
+ ) {
+  throw new Error("Exportação do ranking não autorizada");
+ }
+
+ const filiaisAutorizadas = new Set(contexto.filiais);
+
  // Somente chave pública com sessão de usuário; as políticas RLS decidem visibilidade.
  const fonte= ((tabela:string,colunas:string)=>cliente.from(tabela).select(colunas)) as unknown as FontePaginada<NotaEfetivaBanco>;
  const [notas,colaboradores,categoriasLidas,feriasBrutas,historicoBruto,penalizacoesBrutas]=await Promise.all([
@@ -139,13 +189,42 @@ export async function consultarBaseRankingEfetivo():Promise<BaseRankingAutorizad
  ]);
  // A view não filtra por ano. Rejeita dados de outras competências na projeção,
  // sem transformar a ausência de notas em zero.
+ // Defesa adicional: nenhuma resposta pode incluir
+ // colaboradores fora das filiais autorizadas.
+ if (colaboradores.some(c =>
+  !c.filial_id || !filiaisAutorizadas.has(c.filial_id)
+ )) {
+  throw new Error("Escopo de filiais inconsistente");
+ }
+
+ // Consulta nominal com sessao autenticada e filtro explicito.
+ const fonteFiliais = ((
+  tabela:string,
+  colunas:string
+ ) => cliente.from(tabela)
+  .select(colunas)
+  .in("id",Array.from(filiaisAutorizadas))
+ ) as unknown as FontePaginada<FilialRanking>;
+
+ const filiaisBrutas = await lerTodasPaginas(
+  fonteFiliais,
+  "filiais",
+  "id,nome"
+ );
+
+ const filiais = validarFiliaisRanking(
+  filiaisBrutas,
+  filiaisAutorizadas,
+  colaboradores.map(c => c.filial_id as string)
+ );
+
  const apenas2027=notas.filter(n=>n.competencia.startsWith("2027-"));
  const registros=prepararRegistros(apenas2027,colaboradores);
  const ferias=validarFerias(feriasBrutas,colaboradores);
  const historicoCategorias=validarHistoricoCategorias(historicoBruto,colaboradores);
  const penalizacoesSeguranca=validarPenalizacoes(penalizacoesBrutas,colaboradores);
  return {escopo:"filiais-autorizadas",rankingOficial:false,colaboradores,
-  categorias:categoriasLidas,registros,ferias,historicoCategorias,fontesHistoricasLidas:true,
+  categorias:categoriasLidas,filiais,registros,ferias,historicoCategorias,fontesHistoricasLidas:true,
   penalizacoesSeguranca,fonteSegurancaLida:true,
   alertas:alertasMetadados(colaboradores,categoriasLidas)};
 }

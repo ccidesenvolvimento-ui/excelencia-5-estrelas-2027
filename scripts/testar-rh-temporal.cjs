@@ -8,6 +8,14 @@ require.extensions[".ts"]=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f
  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 Module._load=function(name,parent,isMain){
  if(name==="server-only")return {};
+ // Dependencia isolada: nenhuma autorizacao concedida.
+ if(name==="@/lib/supabase/autorizacao-servidor"){
+  return {
+   obterContextoCorporativo: async()=>null,
+   possuiPermissaoCorporativa: ()=>false
+  };
+ }
+
  if(name==="@/lib/supabase/sessao-servidor")return {criarClienteAutenticadoServidor:async()=>null};
  if(name==="@/lib/calculo-ranking")return native.call(this,"../lib/calculo-ranking.ts",parent,isMain);
  if(name==="@/lib/dominio-rh-temporal")return native.call(this,"../lib/dominio-rh-temporal.ts",parent,isMain);

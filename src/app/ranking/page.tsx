@@ -1,6 +1,8 @@
 "use client";
 
 import {useEffect,useMemo,useRef,useState} from "react";
+import RankingEfetivoOperacional from "./RankingEfetivoOperacional";
+
 import {AvisoDemo,Cabecalho,Estado,BlocoTitulo} from "@/components/Elementos";
 import {categorias,meses,periodos,pessoas,ranking,compararRanking,formatarNota,estrelas,rotuloEstrela,type Periodo,type Categoria} from "@/lib/dados-demo";
 import {exportarCsv} from "@/lib/exportar";
@@ -12,6 +14,16 @@ const nomePeriodo = (periodo:Periodo,mes:number) => `${periodos.find(p=>p.id===p
 const textoOrdenacao = (ordem:Ordem) => ordem==="maior" ? "Score: maior primeiro" : "Score: menor primeiro";
 
 export default function Ranking(){
+ if(
+  process.env.NEXT_PUBLIC_EXCELENCIA_RANKING_EFETIVO_ENABLED === "true"
+ ){
+  return <RankingEfetivoOperacional/>;
+ }
+
+ return <RankingDemonstrativo/>;
+}
+
+function RankingDemonstrativo(){
  const [periodo,setPeriodo]=useState<Periodo>("mensal");
  const [mes,setMes]=useState(3);
  const [categoria,setCategoria]=useState<Categoria>(categorias[0]);

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import VisaoGeralOperacional from "./VisaoGeralOperacional";
 import { useMemo, useState } from "react";
 import {
   categorias,
@@ -71,6 +72,18 @@ function linhaSerie(serie: (number | null)[]): string {
 }
 
 export default function VisaoGeral() {
+
+  if (
+    process.env.NEXT_PUBLIC_EXCELENCIA_INDICADORES_ENABLED
+      === "true"
+  ) {
+    return <VisaoGeralOperacional />;
+  }
+
+  return <VisaoGeralDemonstrativa />;
+}
+
+function VisaoGeralDemonstrativa() {
   const [periodo, setPeriodo] = useState<Periodo>("mensal");
   const [mes, setMes] = useState(3);
   const [categoria, setCategoria] = useState<string>("Todas");

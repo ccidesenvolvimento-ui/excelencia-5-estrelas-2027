@@ -81,7 +81,46 @@ async function executar(){
   assert.match(page,/Exportar prévia PDF \(não oficial\)/);
   assert.match(page,/Exportar prévia XLSX \(não oficial\)/);
   assert.equal(fs.existsSync("src/app/ranking-efetivo-live/page.tsx"),false);
-  assert.equal(fs.existsSync("src/app/api/ranking-efetivo/route.ts"),false);
+  {
+  const rotaIntegrada = fs.readFileSync(
+    "src/app/api/ranking-efetivo/route.ts",
+    "utf8"
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const runtime\s*=\s*"nodejs"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const dynamic\s*=\s*"force-dynamic"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/
+  );
+
+  assert.doesNotMatch(
+    rotaIntegrada,
+    /\b(?:POST|PUT|PATCH|DELETE)\b/
+  );
+
+  const apiProtegida = fs.readFileSync(
+    "src/server/api-ranking-efetivo.ts",
+    "utf8"
+  );
+
+  for(const flag of [
+    "EXCELENCIA_AUTH_GUARD_ENABLED",
+    "EXCELENCIA_RANKING_PREVIA_ENABLED"
+  ]) {
+    assert.ok(apiProtegida.includes(flag));
+  }
+
+  assert.ok(apiProtegida.includes("no-store"));
+ }
  });
  console.log(qtd+" testes de exportação da prévia executados.");
 }

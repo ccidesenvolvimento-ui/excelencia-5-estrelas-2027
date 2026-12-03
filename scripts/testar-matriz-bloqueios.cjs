@@ -84,6 +84,45 @@ teste("Sem ativar página pública, a API expõe somente resultado não oficial"
  assert.ok(api.includes("montarMatrizBloqueios"));
  assert.ok(page.includes("Matriz de bloqueios"));
  assert.ok(page.includes("Nenhum resultado desta página autoriza posições"));
- assert.equal(fs.existsSync("src/app/api/ranking-efetivo/route.ts"),false);
+ {
+  const rotaIntegrada = fs.readFileSync(
+    "src/app/api/ranking-efetivo/route.ts",
+    "utf8"
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const runtime\s*=\s*"nodejs"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export const dynamic\s*=\s*"force-dynamic"/
+  );
+
+  assert.match(
+    rotaIntegrada,
+    /export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/
+  );
+
+  assert.doesNotMatch(
+    rotaIntegrada,
+    /\b(?:POST|PUT|PATCH|DELETE)\b/
+  );
+
+  const apiProtegida = fs.readFileSync(
+    "src/server/api-ranking-efetivo.ts",
+    "utf8"
+  );
+
+  for(const flag of [
+    "EXCELENCIA_AUTH_GUARD_ENABLED",
+    "EXCELENCIA_RANKING_PREVIA_ENABLED"
+  ]) {
+    assert.ok(apiProtegida.includes(flag));
+  }
+
+  assert.ok(apiProtegida.includes("no-store"));
+ }
 });
 console.log(n+" testes da matriz de bloqueios concluídos.");

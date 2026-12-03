@@ -206,11 +206,16 @@ export async function proxy(request: NextRequest) {
         caminhoApi === "/api/importacoes/notas/previa" &&
         request.method === "POST";
 
+      const previaRanking =
+        caminhoApi === "/api/ranking-efetivo" &&
+        request.method === "GET";
+
       if (
         !leituraColaboradores &&
         !previaRh0034 &&
         !confirmarRh0034 &&
-        !previaNotas
+        !previaNotas &&
+        !previaRanking
       ) {
         return finalizarComCookies(
           acessoCorporativoNegado(

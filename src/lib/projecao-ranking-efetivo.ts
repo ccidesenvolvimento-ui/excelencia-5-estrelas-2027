@@ -16,6 +16,7 @@ export type LinhaPrevia={
 export type PreviaRanking={
  escopo:"filiais-autorizadas";rankingOficial:false;mes:number;
  linhas:LinhaPrevia[];avisos:string[];
+ filiais?:BaseRankingAutorizada["filiais"];
 };
 export function projetarPreviaEfetiva(base:BaseRankingAutorizada,mes:number):PreviaRanking{
  if(!Number.isInteger(mes)||mes<0||mes>11)throw new Error("Competência inválida");
@@ -59,5 +60,5 @@ export function projetarPreviaEfetiva(base:BaseRankingAutorizada,mes:number):Pre
  linhas.sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")||a.matricula.localeCompare(b.matricula,"pt-BR"));
  avisos.push("Status provisório: cadastro RH, férias e fechamento da Segurança ainda não homologados.");
  avisos.push("Sem posições oficiais: as permissões de filial limitam a população consultada.");
- return {escopo:"filiais-autorizadas",rankingOficial:false,mes,linhas,avisos};
+ return {escopo:"filiais-autorizadas",rankingOficial:false,mes,linhas,avisos,filiais:base.filiais};
 }

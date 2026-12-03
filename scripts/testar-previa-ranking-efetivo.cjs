@@ -47,9 +47,18 @@ teste("Escopo global ou oficial é explicitamente rejeitado",()=>{
  assert.throws(()=>proj.projetarPreviaEfetiva({...base(),rankingOficial:true},9),/Escopo/);
  assert.throws(()=>proj.projetarPreviaEfetiva(base(),12),/Competência/);
 });
-teste("Documentos públicos não ativam as rotas reais",()=>{
- for(const file of ["src/app/api/ranking-efetivo/route.ts","src/app/ranking-efetivo-live/page.tsx"])
-  assert.equal(fs.existsSync(file),false,file);
+teste("Rota integrada preserva consulta protegida e não oficial",()=>{
+ const caminho="src/app/api/ranking-efetivo/route.ts";
+ assert.equal(fs.existsSync(caminho),true,caminho);
+ assert.equal(
+  fs.existsSync("src/app/ranking-efetivo-live/page.tsx"),
+  false
+ );
+ const integrada=fs.readFileSync(caminho,"utf8");
+ assert.match(integrada,/export const runtime\s*=\s*"nodejs"/);
+ assert.match(integrada,/export const dynamic\s*=\s*"force-dynamic"/);
+ assert.match(integrada,/export\s*\{\s*GET\s*\}\s*from\s*"@\/server\/api-ranking-efetivo"/);
+ assert.doesNotMatch(integrada,/\b(?:POST|PUT|PATCH|DELETE)\b/);
  const route=fs.readFileSync("src/server/templates/ranking-efetivo-route.ts","utf8");
  const page=fs.readFileSync("src/server/templates/ranking-efetivo-page.tsx","utf8");
  const api=fs.readFileSync("src/server/api-ranking-efetivo.ts","utf8");
