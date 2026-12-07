@@ -1090,3 +1090,41 @@ html::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
     border-color: #888 !important;
   }
 }
+
+/* Identificacao da sessao no ambiente piloto. */
+.sessao-piloto-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sessao-piloto-usuario {
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessao-piloto-cabecalho .botao {
+  font-size: 12px;
+  padding: 8px 14px;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .sessao-piloto-cabecalho {
+    gap: 6px;
+  }
+
+  .sessao-piloto-usuario {
+    display: none;
+  }
+
+  .sessao-piloto-cabecalho .botao {
+    padding: 7px 10px;
+  }
+}

@@ -1,6 +1,6 @@
 "use strict";
 
-const { isIP } = require("node:net");
+const { isIP, isIPv4 } = require("node:net");
 
 const BANCO_PILOTO = "excelencia5_piloto";
 
@@ -32,13 +32,16 @@ function exigirConfiguracaoPiloto(env, finalidade) {
     env.EXCELENCIA_NOTAS_PILOTO_ENABLED !== "true" ||
     env.EXCELENCIA_AUTH_GUARD_ENABLED !== "true" ||
     env.EXCELENCIA_IMPORTACOES_NOTAS_PREPARACAO_ENABLED !== "true" ||
-    env.GITHUB_ACTIONS === "true" ||
-    env.CI === "true" ||
+    env.GITHUB_ACTIONS ||
+    env.CI ||
     env.GITHUB_RUN_ID ||
-    env.EXCELENCIA_NOTAS_TESTE_FICTICIO === "1" ||
+    env.EXCELENCIA_NOTAS_TESTE_FICTICIO ||
     env.EXCELENCIA_NOTAS_PERSISTENCIA_CI === "true" ||
     env.EXCELENCIA_NOTAS_CONFIRMACAO_CI === "true" ||
     env.SUPABASE_SERVICE_ROLE_KEY ||
+    env.SUPABASE_URL ||
+    env.SUPABASE_PROJECT_REF ||
+    env.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
     env.DATABASE_URL
   ) {
     falha();
@@ -52,6 +55,8 @@ function exigirConfiguracaoPiloto(env, finalidade) {
   }
 
   const host = env.EXCELENCIA_PILOTO_PG_HOST;
+  const ip = env.EXCELENCIA_PILOTO_PG_IP;
+  const ca = env.EXCELENCIA_PILOTO_PG_CA;
 
   const banco = env.EXCELENCIA_PILOTO_PG_DATABASE;
 
@@ -65,6 +70,11 @@ function exigirConfiguracaoPiloto(env, finalidade) {
   // Nenhuma URL de conexao ou fallback generico.
 
   if (
+    host !== "postgres.piloto.example" ||
+    !isIPv4(ip || "") ||
+    typeof ca !== "string" ||
+    !ca.includes("-----BEGIN CERTIFICATE-----") ||
+    ca.includes("PRIVATE KEY") ||
     typeof host !== "string" ||
     host.length > 253 ||
     host !== host.toLowerCase() ||
@@ -102,7 +112,7 @@ function exigirConfiguracaoPiloto(env, finalidade) {
       : confirmador;
 
   return Object.freeze({
-    host,
+    host: ip,
     port: 5432,
     database: BANCO_PILOTO,
     user: PAPEIS[finalidade],
@@ -111,6 +121,8 @@ function exigirConfiguracaoPiloto(env, finalidade) {
     ssl: Object.freeze({
       rejectUnauthorized: true,
       servername: host,
+      ca,
+      minVersion: "TLSv1.2",
     }),
 
     max: 1,

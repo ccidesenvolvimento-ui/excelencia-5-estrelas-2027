@@ -11,6 +11,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { permissaoParaRota } from "@/lib/permissoes-rotas";
 
+import {
+  COOKIE_AUTH_PILOTO,
+  ambienteAuthPilotoSelecionado,
+  obterContextoAuthPilotoServidor,
+} from "@/lib/supabase/contexto-auth-piloto-servidor";
+
+import {
+  ambienteHttpAuthPilotoValido,
+  respostaAuthPiloto,
+} from "@/lib/supabase/http-auth-piloto-servidor";
+
 const rotasPublicas = new Set([
   "/", "/login", "/recuperar-senha", "/definir-senha", "/auth/confirm",
 ]);
@@ -116,7 +127,228 @@ function configuracaoValida() {
   }
 }
 
+async function proxyPiloto(request: NextRequest) {
+
+  const caminho = request.nextUrl.pathname;
+  const metodo = request.method;
+
+  // No piloto, nenhuma flag desabilitada pode
+  // converter uma area protegida em demonstracao.
+
+  if (!ambienteHttpAuthPilotoValido()) {
+    return respostaAuthPiloto(
+      { erro: "Ambiente piloto indisponivel." },
+      403
+    );
+  }
+
+  // Excecoes restritas aos handlers auditados.
+  // Login e logout validam a origem no proprio handler.
+  // Sessao verifica o token remotamente.
+
+  const rotaAuthPermitida =
+    (
+      caminho === "/api/auth/piloto/login" &&
+      metodo === "POST"
+    ) ||
+    (
+      caminho === "/api/auth/piloto/logout" &&
+      metodo === "POST"
+    ) ||
+    (
+      caminho === "/api/auth/piloto/sessao" &&
+      metodo === "GET"
+    );
+
+  if (rotaAuthPermitida) {
+    return NextResponse.next({ request });
+  }
+
+  const rotaApi =
+    caminho === "/api" ||
+    caminho.startsWith("/api/");
+
+  // Somente previa e preparacao foram integradas.
+  // Confirmacao e demais APIs permanecem bloqueadas.
+
+  const rotaNotasPermitida =
+    process.env.EXCELENCIA_NOTAS_HTTP_PILOTO_ENABLED === "true" &&
+    metodo === "POST" &&
+    (
+      caminho === "/api/importacoes/notas/previa" ||
+      caminho === "/api/importacoes/notas/preparar"
+    );
+
+  const rotaConfirmacaoPermitida =
+    process.env.EXCELENCIA_NOTAS_HTTP_PILOTO_ENABLED === "true" &&
+    process.env.EXCELENCIA_NOTAS_HTTP_CONFIRMACAO_PILOTO_ENABLED === "true" &&
+    process.env.EXCELENCIA_IMPORTACOES_NOTAS_CONFIRMACAO_ENABLED === "true" &&
+    metodo === "POST" &&
+    (
+      caminho === "/api/importacoes/notas/confirmar" ||
+      caminho === "/api/importacoes/notas/conciliar"
+    );
+
+  const rotaRankingPermitida =
+    process.env.EXCELENCIA_RANKING_PREVIA_ENABLED === "true" &&
+    process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED === "true" &&
+    caminho === "/api/ranking-efetivo" &&
+    metodo === "GET";
+
+  if (
+    rotaNotasPermitida ||
+    rotaConfirmacaoPermitida ||
+    rotaRankingPermitida
+  ) {
+    return NextResponse.next({ request });
+  }
+
+  if (rotaApi) {
+    return respostaAuthPiloto(
+      { erro: "Endpoint ainda nao autorizado no piloto." },
+      403
+    );
+  }
+
+  // Recuperacao de senha e portal do motorista
+  // ainda nao foram integrados neste ambiente.
+  const paginaPublica =
+    caminho === "/" ||
+    caminho === "/login" ||
+    caminho.startsWith("/_next/") ||
+    recursosPublicos.has(caminho);
+
+  if (paginaPublica) {
+    return NextResponse.next({ request });
+  }
+
+  try {
+
+    const contexto = await obterContextoAuthPilotoServidor(
+      request.cookies.get(COOKIE_AUTH_PILOTO)?.value
+    );
+
+    if (!contexto) {
+      return naoAutorizado(request);
+    }
+
+    // Downloads restritos aos modelos cadastrados.
+    const modelosAutorizados = new Set([
+      "/modelos/Modelo_Dirigibilidade_2027.xlsx",
+      "/modelos/Modelo_Jornada_2027.xlsx",
+      "/modelos/Modelo_Produtividade_2027.xlsx",
+      "/modelos/Modelo_Seguranca_Acidentes_2027.xlsx",
+      "/modelos/Modelo_Seguranca_Advertencias_2027.xlsx",
+      "/modelos/Modelo_Treinamentos_2027.xlsx",
+    ]);
+
+    if (caminho.startsWith("/modelos/")) {
+
+      if (
+        !modelosAutorizados.has(caminho) ||
+        (metodo !== "GET" && metodo !== "HEAD") ||
+        process.env.EXCELENCIA_NOTAS_HTTP_PILOTO_ENABLED !== "true" ||
+        process.env.NEXT_PUBLIC_IMPORTACOES_NOTAS_PREVIA_ENABLED !== "true" ||
+        contexto.filiais.length === 0 ||
+        !contexto.permissoes.includes("Importações:Visualizar")
+      ) {
+        return respostaAuthPiloto(
+          { erro: "Download nao autorizado." },
+          403
+        );
+      }
+
+      const respostaModelo = NextResponse.next({
+        request
+      });
+
+      respostaModelo.headers.set(
+        "Cache-Control",
+        "no-store, private"
+      );
+
+      respostaModelo.headers.set(
+        "X-Content-Type-Options",
+        "nosniff"
+      );
+
+      respostaModelo.headers.set(
+        "Content-Disposition",
+        'attachment; filename="' +
+          caminho.split("/").pop() +
+          '"'
+      );
+
+      return respostaModelo;
+    }
+
+    // No piloto, somente paginas efetivamente integradas.
+    // Uma flag ausente nunca deve habilitar dados demo.
+
+    const paginasOperacionais: Record<string, boolean> = {
+      "/ranking":
+        process.env.EXCELENCIA_RANKING_PREVIA_ENABLED === "true" &&
+        process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED === "true" &&
+        process.env.NEXT_PUBLIC_EXCELENCIA_RANKING_EFETIVO_ENABLED === "true",
+
+      "/visao-geral":
+        process.env.EXCELENCIA_RANKING_PREVIA_ENABLED === "true" &&
+        process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED === "true" &&
+        process.env.EXCELENCIA_INDICADORES_ENABLED === "true" &&
+        process.env.NEXT_PUBLIC_EXCELENCIA_INDICADORES_ENABLED === "true",
+
+      "/importacoes":
+        process.env.EXCELENCIA_NOTAS_HTTP_PILOTO_ENABLED === "true" &&
+        process.env.NEXT_PUBLIC_IMPORTACOES_NOTAS_PREVIA_ENABLED === "true",
+    };
+
+    if (
+      !Object.hasOwn(paginasOperacionais, caminho) ||
+      paginasOperacionais[caminho] !== true
+    ) {
+      return acessoCorporativoNegado(
+        request,
+        "Área ainda não disponível no ambiente piloto."
+      );
+    }
+
+    const permissao = permissaoParaRota(caminho);
+
+    if (
+      !permissao ||
+      contexto.filiais.length === 0 ||
+      !contexto.permissoes.includes(permissao)
+    ) {
+      return acessoCorporativoNegado(
+        request,
+        "Acesso corporativo nao autorizado."
+      );
+    }
+
+    const resposta = NextResponse.next({ request });
+
+    resposta.headers.set(
+      "Cache-Control", "no-store, private"
+    );
+
+    return resposta;
+
+  } catch {
+    return respostaAuthPiloto(
+      { erro: "Autenticacao temporariamente indisponivel." },
+      503
+    );
+  }
+}
+
 export async function proxy(request: NextRequest) {
+
+  // Selecionar o piloto antes de qualquer fallback
+  // ou verificacao do modo demonstrativo.
+  if (ambienteAuthPilotoSelecionado()) {
+    return proxyPiloto(request);
+  }
+
   // A versão demonstrativa continua funcionando até a ativação autorizada.
   if (process.env.EXCELENCIA_AUTH_GUARD_ENABLED !== "true") {
     return NextResponse.next({ request });

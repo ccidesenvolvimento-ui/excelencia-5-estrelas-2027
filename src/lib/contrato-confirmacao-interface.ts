@@ -192,3 +192,133 @@ export function interpretarConfirmacaoInterface(
 
   return indeterminada();
 }
+
+export type PendenciaConfirmacao = {
+  tipo: string;
+  preparacaoId: string;
+  quantidade: number;
+  iniciadoEm: number;
+};
+
+export function interpretarPendenciaConfirmacao(
+  dados: unknown
+): PendenciaConfirmacao | null {
+
+  if (
+    !dados ||
+    typeof dados !== "object" ||
+    Array.isArray(dados)
+  ) {
+    return null;
+  }
+
+  const d = dados as Record<string, unknown>;
+
+  if (
+    typeof d.tipo !== "string" ||
+    ![
+      "produtividade",
+      "dirigibilidade",
+      "jornada",
+      "treinamentos",
+    ].includes(d.tipo) ||
+    typeof d.preparacaoId !== "string" ||
+    !/^[a-f0-9]{32}$/.test(d.preparacaoId) ||
+    typeof d.quantidade !== "number" ||
+    !Number.isSafeInteger(d.quantidade) ||
+    d.quantidade < 1 ||
+    d.quantidade > 10000 ||
+    typeof d.iniciadoEm !== "number" ||
+    !Number.isSafeInteger(d.iniciadoEm) ||
+    d.iniciadoEm <= 0
+  ) {
+    return null;
+  }
+
+  return {
+    tipo: d.tipo,
+    preparacaoId: d.preparacaoId,
+    quantidade: d.quantidade,
+    iniciadoEm: d.iniciadoEm,
+  };
+}
+
+export function interpretarConciliacaoInterface(
+  status: number,
+  dados: unknown,
+  pendencia: PendenciaConfirmacao
+): ResultadoConfirmacao {
+
+  const pendente = (
+    mensagem: string
+  ): ResultadoConfirmacao => ({
+    estado: "indeterminada",
+    mensagem,
+  });
+
+  if (
+    status !== 200 ||
+    !dados ||
+    typeof dados !== "object" ||
+    Array.isArray(dados)
+  ) {
+    return pendente(
+      "Não foi possível recuperar o resultado. " +
+      "A importação permanece bloqueada."
+    );
+  }
+
+  const d = dados as Record<string, unknown>;
+
+  if (
+    d.preparacaoId !== pendencia.preparacaoId ||
+    d.permiteReenvio !== false
+  ) {
+    return pendente(
+      "Resposta de conciliação inconsistente."
+    );
+  }
+
+  if (
+    d.estado === "confirmada" &&
+    d.resultadoDefinitivo === true &&
+    d.necessitaConciliacao === false
+  ) {
+
+    return interpretarConfirmacaoInterface(
+      200,
+      {
+        ...d,
+        tipo: pendencia.tipo,
+      },
+      pendencia
+    );
+  }
+
+  if (
+    d.estado === "pendente" &&
+    d.resultadoDefinitivo === false &&
+    d.necessitaConciliacao === true
+  ) {
+    return pendente(
+      "A confirmação ainda não possui resultado definitivo. " +
+      "Não reenvie a planilha."
+    );
+  }
+
+  if (
+    d.estado === "expirada_sem_consumo_visivel" &&
+    d.resultadoDefinitivo === false &&
+    d.necessitaConciliacao === true
+  ) {
+    return pendente(
+      "A preparação expirou sem confirmação visível. " +
+      "Solicite a conferência da equipe responsável. " +
+      "Não reenvie a planilha."
+    );
+  }
+
+  return pendente(
+    "Resultado de conciliação não conclusivo."
+  );
+}

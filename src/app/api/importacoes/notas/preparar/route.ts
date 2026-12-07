@@ -5,13 +5,23 @@ import {
 } from "@/lib/supabase/autorizacao-servidor";
 
 import {
-  criarClienteAutenticadoServidor,
-  verificarUsuarioSupabase,
-} from "@/lib/supabase/sessao-servidor";
+  identidadeImportacaoNotas,
+  executarConsultaImportacao,
+  requisicaoNotasPilotoAutorizada,
+} from "@/lib/supabase/leitura-notas-piloto-servidor";
+
+import {
+  ambienteAuthPilotoSelecionado,
+} from "@/lib/supabase/contexto-auth-piloto-servidor";
 
 import {
   persistirPreparacaoServidor,
 } from "@/lib/supabase/persistencia-preparacao-servidor";
+
+import {
+  importacaoPilotoConfigurada,
+  persistirPreparacaoPilotoServidor,
+} from "@/lib/supabase/importacoes-notas-piloto-servidor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,6 +87,13 @@ async function lerLimitado(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+
+  if (!requisicaoNotasPilotoAutorizada(request)) {
+    return responder({
+      erro: "Requisicao piloto nao autorizada.",
+      gravacaoExecutada: false,
+    }, 403);
+  }
   if (
     process.env.EXCELENCIA_AUTH_GUARD_ENABLED !== "true" ||
     process.env.EXCELENCIA_IMPORTACOES_NOTAS_PREPARACAO_ENABLED !== "true"
@@ -109,7 +126,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const usuario = await verificarUsuarioSupabase();
+    const usuario =
+      await identidadeImportacaoNotas(request);
 
     if (!usuario) {
       return responder({
@@ -130,7 +148,19 @@ export async function POST(request: NextRequest) {
       }, 403);
     }
 
-    const cliente = await criarClienteAutenticadoServidor();
+    if (
+      ambienteAuthPilotoSelecionado() &&
+      !contexto.permissoes.includes("Importações:Visualizar")
+    ) {
+      return responder({
+        erro: "Importacao nao autorizada.",
+      }, 403);
+    }
+
+    return await executarConsultaImportacao({
+      usuarioId: usuario.id,
+      contexto,
+    }, async cliente => {
 
     const { data: autorizado, error } = await cliente.rpc(
       "pode_importar_tipo",
@@ -319,6 +349,52 @@ export async function POST(request: NextRequest) {
         throw new Error("Integridade inconsistente.");
       }
 
+      if (ambienteAuthPilotoSelecionado()) {
+
+        if (!importacaoPilotoConfigurada("preparacao")) {
+          return responder({
+            erro: "Persistencia piloto indisponivel.",
+            podeConfirmar: false,
+            gravacaoExecutada: false,
+          }, 503);
+        }
+
+        try {
+
+          const persistencia =
+            await persistirPreparacaoPilotoServidor({
+              vinculo,
+              usuarioId: usuario.id,
+              chave,
+            });
+
+          return responder({
+            tipo,
+            quantidade: resultado.quantidade,
+            novasPotenciais: resultado.novasPotenciais,
+            sha256: resultado.sha256,
+            integridadeLocalVerificada: true,
+            coberturaGlobalVerificada: false,
+            necessitaRevalidacaoTransacional: true,
+            preparacaoId: persistencia.identificador,
+            expiraEm: persistencia.expiraEm,
+            persistenciaConfirmada: true,
+            podeConfirmar: false,
+            gravacaoExecutada: false,
+            aviso:
+              "Preparacao registrada no piloto. Confirmacao ainda bloqueada.",
+          }, 200);
+
+        } catch {
+
+          return responder({
+            erro: "Persistencia piloto indisponivel.",
+            podeConfirmar: false,
+            necessitaConciliacao: true,
+          }, 503);
+        }
+      }
+
       // Persistencia candidata: somente CI descartavel.
       // A identidade vem da sessao verificada.
       // Nunca aceitar envelope ou vinculo do navegador.
@@ -380,6 +456,7 @@ export async function POST(request: NextRequest) {
         gravacaoExecutada: false,
       }, 422);
     }
+    });
   } catch {
     return responder({
       erro: "Não foi possível autorizar a preparação.",

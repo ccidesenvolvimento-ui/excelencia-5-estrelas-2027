@@ -6,6 +6,8 @@
 import "server-only";
 import { validarFiliaisRanking, type FilialRanking } from "../lib/identificacao-filiais-ranking";
 import { criarClienteAutenticadoServidor } from "@/lib/supabase/sessao-servidor";
+import { ambienteAuthPilotoSelecionado } from "@/lib/supabase/contexto-auth-piloto-servidor";
+import { ambienteHttpAuthPilotoValido } from "@/lib/supabase/http-auth-piloto-servidor";
 import {
   obterContextoCorporativo,
   possuiPermissaoCorporativa
@@ -137,16 +139,45 @@ export async function consultarBaseRankingEfetivo(
 
  if(process.env.EXCELENCIA_AUTH_GUARD_ENABLED!=="true"||process.env.EXCELENCIA_RANKING_PREVIA_ENABLED!=="true")
   throw new Error("Consulta Node de homologação desabilitada");
- const cliente=await criarClienteAutenticadoServidor();
- const usuario=await cliente.auth.getUser();
- if(usuario.error||!usuario.data.user)throw new Error("Sessão não autenticada");
+ const piloto = ambienteAuthPilotoSelecionado();
+
+  if (
+    piloto &&
+    (
+      !ambienteHttpAuthPilotoValido() ||
+      process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED !== "true"
+    )
+  ) {
+    throw new Error("Ranking piloto indisponível");
+  }
+
+  const cliente = piloto
+    ? null
+    : await criarClienteAutenticadoServidor();
+
+  const usuario = cliente
+    ? await cliente.auth.getUser()
+    : null;
+
+  if (
+    !piloto &&
+    (!usuario || usuario.error || !usuario.data.user)
+  ) {
+    throw new Error("Sessão não autenticada");
+  }
 
  // Sessao valida nao equivale a autorizacao corporativa.
  const contexto = await obterContextoCorporativo();
 
+  if (piloto && !contexto) {
+    throw new Error("Sessão não autenticada");
+  }
+
  if (
   !contexto ||
-  contexto.usuarioId !== usuario.data.user.id ||
+  (!piloto &&
+     contexto.usuarioId !== usuario?.data.user?.id) ||
+   (piloto && contexto.filiais.length === 0) ||
   !possuiPermissaoCorporativa(
    contexto,
    finalidade === "indicadores"
@@ -173,8 +204,17 @@ export async function consultarBaseRankingEfetivo(
 
  const filiaisAutorizadas = new Set(contexto.filiais);
 
+  type ClienteConsulta = NonNullable<typeof cliente>;
+
+  async function consultarComCliente(
+    clienteConsulta: ClienteConsulta
+  ): Promise<BaseRankingAutorizada> {
+
  // Somente chave pública com sessão de usuário; as políticas RLS decidem visibilidade.
- const fonte= ((tabela:string,colunas:string)=>cliente.from(tabela).select(colunas)) as unknown as FontePaginada<NotaEfetivaBanco>;
+ const fonte= ((tabela:string,colunas:string)=>clienteConsulta.from(tabela).select(
+    colunas,
+    piloto ? { count: "exact" } : undefined
+  )) as unknown as FontePaginada<NotaEfetivaBanco>;
  const [notas,colaboradores,categoriasLidas,feriasBrutas,historicoBruto,penalizacoesBrutas]=await Promise.all([
   lerTodasPaginas<NotaEfetivaBanco>(fonte as FontePaginada<NotaEfetivaBanco>,
    "notas_mensais_efetivas","id,colaborador_id,competencia,estrela,nota,nota_efetiva,possui_ajuste"),
@@ -201,8 +241,11 @@ export async function consultarBaseRankingEfetivo(
  const fonteFiliais = ((
   tabela:string,
   colunas:string
- ) => cliente.from(tabela)
-  .select(colunas)
+ ) => clienteConsulta.from(tabela)
+    .select(
+      colunas,
+      piloto ? { count: "exact" } : undefined
+    )
   .in("id",Array.from(filiaisAutorizadas))
  ) as unknown as FontePaginada<FilialRanking>;
 
@@ -227,4 +270,32 @@ export async function consultarBaseRankingEfetivo(
   categorias:categoriasLidas,filiais,registros,ferias,historicoCategorias,fontesHistoricasLidas:true,
   penalizacoesSeguranca,fonteSegurancaLida:true,
   alertas:alertasMetadados(colaboradores,categoriasLidas)};
+  }
+
+  if (piloto) {
+
+    const { executarLeituraPiloto } = require(
+      "../../scripts/importacoes/transacao-leitura-piloto.cjs"
+    ) as {
+      executarLeituraPiloto: (
+        entrada: {
+          usuarioId: string;
+          executar: (
+            cliente: ClienteConsulta
+          ) => Promise<BaseRankingAutorizada>;
+        }
+      ) => Promise<BaseRankingAutorizada>;
+    };
+
+    return executarLeituraPiloto({
+      usuarioId: contexto.usuarioId,
+      executar: consultarComCliente,
+    });
+  }
+
+  if (!cliente) {
+    throw new Error("Cliente de consulta indisponível");
+  }
+
+  return consultarComCliente(cliente);
 }

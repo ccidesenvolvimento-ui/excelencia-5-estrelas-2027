@@ -2,6 +2,22 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),Module=require(
 require.extensions[".ts"]=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 const native=Module._load;
 Module._load=function(name,parent,isMain){
+
+  // Simular exclusivamente o modo legado nestas regressoes.
+  // Nenhuma conexao Auth ou PostgreSQL real sera utilizada.
+
+  if (name === "@/lib/supabase/contexto-auth-piloto-servidor") {
+    return {
+      ambienteAuthPilotoSelecionado: () => false,
+    };
+  }
+
+  if (name === "@/lib/supabase/http-auth-piloto-servidor") {
+    return {
+      ambienteHttpAuthPilotoValido: () => false,
+    };
+  }
+
  if(name==="server-only")return {};
  // Dependencia isolada: nenhuma autorizacao concedida.
  if(name==="@/lib/supabase/autorizacao-servidor"){

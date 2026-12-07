@@ -3,6 +3,9 @@ import { CabecalhoEntrada, EstrelaInstitucional, RodapeEntrada, SetaEntrada } fr
 import styles from "../entrada.module.css";
 import { FormularioLoginSupabase } from "@/components/FormularioLoginSupabase";
 
+const piloto =
+  process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED === "true";
+
 export default function LoginCorporativo() {
   return <div className={`${styles.page} ${styles.home}`}>
     <a href="#conteudo" className={styles.skip}>Pular para o conteúdo</a>
@@ -20,8 +23,8 @@ export default function LoginCorporativo() {
           <h2 id="titulo-login">Bem-vindo à<br/>Área Corporativa.</h2>
           <p className={styles.panelIntro}>O próximo passo para acompanhar a excelência do nosso time.</p>
           <FormularioLoginSupabase />
-          <div className={styles.demo}><span className={styles.demoTag}>AMBIENTE DEMONSTRATIVO</span><p>Conheça a plataforma com dados fictícios, sem acesso a informações corporativas.</p><Link href="/visao-geral" className={styles.demoButton}>Explorar demonstração <SetaEntrada /></Link></div>
-          <p className={styles.driverLink}>É motorista? <Link href="/motorista">Acesse sua área →</Link></p>
+          {!piloto && <><div className={styles.demo}><span className={styles.demoTag}>AMBIENTE DEMONSTRATIVO</span><p>Conheça a plataforma com dados fictícios, sem acesso a informações corporativas.</p><Link href="/visao-geral" className={styles.demoButton}>Explorar demonstração <SetaEntrada /></Link></div>
+          <p className={styles.driverLink}>É motorista? <Link href="/motorista">Acesse sua área →</Link></p></>}
         </section>
       </main>
       <RodapeEntrada />

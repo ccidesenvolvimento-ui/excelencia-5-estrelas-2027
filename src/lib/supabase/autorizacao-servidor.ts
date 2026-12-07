@@ -2,6 +2,18 @@ import "server-only";
 
 import { criarClienteAutenticadoServidor } from "./sessao-servidor";
 
+import { cookies } from "next/headers";
+
+import {
+  COOKIE_AUTH_PILOTO,
+  ambienteAuthPilotoSelecionado,
+  obterContextoAuthPilotoServidor,
+} from "./contexto-auth-piloto-servidor";
+
+import {
+  ambienteHttpAuthPilotoValido,
+} from "./http-auth-piloto-servidor";
+
 export const AREAS_CORPORATIVAS = [
   "Visão geral",
   "Ranking e relatórios",
@@ -39,6 +51,26 @@ export type ContextoCorporativo = {
  */
 export async function obterContextoCorporativo():
   Promise<ContextoCorporativo | null> {
+
+  if (ambienteAuthPilotoSelecionado()) {
+
+    try {
+
+      if (!ambienteHttpAuthPilotoValido()) {
+        return null;
+      }
+
+      const cookieStore = await cookies();
+
+      return await obterContextoAuthPilotoServidor(
+        cookieStore.get(COOKIE_AUTH_PILOTO)?.value
+      );
+
+    } catch {
+      return null;
+    }
+  }
+
   try {
     const supabase = await criarClienteAutenticadoServidor();
 

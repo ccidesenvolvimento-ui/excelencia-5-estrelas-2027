@@ -20,6 +20,22 @@ Module._extensions[".ts"]=(mod,file)=>mod._compile(ts.transpileModule(fs.readFil
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
 }).outputText,file);
 Module._load=function(name,parent,isMain){
+
+  // Simular exclusivamente o modo legado nestas regressoes.
+  // Nenhuma conexao Auth ou PostgreSQL real sera utilizada.
+
+  if (name === "@/lib/supabase/contexto-auth-piloto-servidor") {
+    return {
+      ambienteAuthPilotoSelecionado: () => false,
+    };
+  }
+
+  if (name === "@/lib/supabase/http-auth-piloto-servidor") {
+    return {
+      ambienteHttpAuthPilotoValido: () => false,
+    };
+  }
+
  if(name==="server-only")return {};
  if(name==="@/lib/supabase/autorizacao-servidor"){
   return {

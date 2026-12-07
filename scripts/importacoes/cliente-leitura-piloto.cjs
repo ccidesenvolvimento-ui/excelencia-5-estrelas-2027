@@ -11,6 +11,7 @@ const TABELAS = Object.freeze({
     "nome", "funcao", "secao", "situacao_rh",
     "categoria_id", "participa_programa",
     "categorizacao_status",
+    "desligado_manual", "desligado_em",
   ].join(","),
   categorias: "id,nome",
   historico_categorias: [
@@ -22,6 +23,22 @@ const TABELAS = Object.freeze({
     "estrela", "nota", "fonte_dirigibilidade",
   ].join(","),
   ajustes_notas: "id,nota_mensal_id",
+
+  notas_mensais_efetivas: [
+    "id", "colaborador_id", "competencia",
+    "estrela", "nota", "nota_efetiva",
+    "possui_ajuste",
+  ].join(","),
+
+  ferias: [
+    "id", "colaborador_id",
+    "inicio", "termino", "dias_gozo",
+  ].join(","),
+
+  penalizacoes_seguranca: [
+    "id", "colaborador_id", "competencia",
+    "tipo", "descricao", "importacao_id",
+  ].join(","),
 });
 
 const TIPOS = new Set([
@@ -100,10 +117,27 @@ function criarClienteLeituraPiloto(cliente) {
             ["competencia_inicio", "competencia_fim"].includes(nome);
 
           const dataNota =
-            tabela === "notas_mensais" &&
+            [
+              "notas_mensais",
+              "notas_mensais_efetivas",
+              "penalizacoes_seguranca",
+            ].includes(tabela) &&
             nome === "competencia";
 
-          if (dataHistorica || dataNota) {
+          const dataFerias =
+            tabela === "ferias" &&
+            ["inicio", "termino"].includes(nome);
+
+          const dataDesligamento =
+            tabela === "colaboradores" &&
+            nome === "desligado_em";
+
+          if (
+            dataHistorica ||
+            dataNota ||
+            dataFerias ||
+            dataDesligamento
+          ) {
             return `pg_catalog.to_char(${coluna}, 'YYYY-MM-DD') AS ${coluna}`;
           }
 

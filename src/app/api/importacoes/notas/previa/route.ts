@@ -5,9 +5,14 @@ import {
 } from "@/lib/supabase/autorizacao-servidor";
 
 import {
-  criarClienteAutenticadoServidor,
-  verificarUsuarioSupabase,
-} from "@/lib/supabase/sessao-servidor";
+  identidadeImportacaoNotas,
+  executarConsultaImportacao,
+  requisicaoNotasPilotoAutorizada,
+} from "@/lib/supabase/leitura-notas-piloto-servidor";
+
+import {
+  ambienteAuthPilotoSelecionado,
+} from "@/lib/supabase/contexto-auth-piloto-servidor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,6 +77,13 @@ async function lerArquivo(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+
+  if (!requisicaoNotasPilotoAutorizada(request)) {
+    return resposta({
+      erro: "Requisicao piloto nao autorizada.",
+      gravacaoExecutada: false,
+    }, 403);
+  }
   if (
     process.env.EXCELENCIA_AUTH_GUARD_ENABLED !== "true" ||
     process.env.EXCELENCIA_IMPORTACOES_NOTAS_PREVIA_ENABLED !== "true"
@@ -90,7 +102,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const usuario = await verificarUsuarioSupabase();
+    const usuario =
+      await identidadeImportacaoNotas(request);
 
     if (!usuario) {
       return resposta({
@@ -110,7 +123,19 @@ export async function POST(request: NextRequest) {
       }, 403);
     }
 
-    const cliente = await criarClienteAutenticadoServidor();
+    if (
+      ambienteAuthPilotoSelecionado() &&
+      !contexto.permissoes.includes("Importações:Visualizar")
+    ) {
+      return resposta({
+        erro: "Importacao nao autorizada.",
+      }, 403);
+    }
+
+    return await executarConsultaImportacao({
+      usuarioId: usuario.id,
+      contexto,
+    }, async cliente => {
 
     const { data: autorizado, error } = await cliente.rpc(
       "pode_importar_tipo",
@@ -578,6 +603,8 @@ export async function POST(request: NextRequest) {
       aviso:
         "Prévia restrita às filiais autorizadas. Novas notas são apenas potenciais; RLS não comprova ausência global. Histórico de categorias validado apenas no escopo visível; confirmação transacional ainda pendente.",
     }, 200);
+
+    });
   } catch {
     return resposta({
       erro: "Não foi possível autorizar a prévia.",

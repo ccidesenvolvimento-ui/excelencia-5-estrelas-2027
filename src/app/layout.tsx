@@ -5,9 +5,16 @@ import "./modulos.css";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
+const piloto =
+  process.env.EXCELENCIA_NOTAS_AMBIENTE === "piloto";
+
 export const metadata: Metadata = {
-  title:"Excelência 5 Estrelas 2027 | Demonstração",
-  description:"Demonstração funcional de navegação do Programa Excelência 5 Estrelas 2027. Dados fictícios.",
+  title: piloto
+    ? "Excelência 5 Estrelas 2027 | Homologação"
+    : "Excelência 5 Estrelas 2027 | Demonstração",
+  description: piloto
+    ? "Ambiente piloto de homologação do Programa Excelência 5 Estrelas 2027. Acesso restrito."
+    : "Demonstração funcional de navegação do Programa Excelência 5 Estrelas 2027. Dados fictícios.",
   icons:{
     icon:[
       {url:`${basePath}/favicon.ico`,sizes:"any"},
@@ -19,5 +26,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({children}:{children:React.ReactNode}){
-  return <html lang="pt-BR"><body><Navegacao>{children}</Navegacao></body></html>;
+  return <html lang="pt-BR"><body><Navegacao piloto={piloto}>{children}</Navegacao></body></html>;
 }

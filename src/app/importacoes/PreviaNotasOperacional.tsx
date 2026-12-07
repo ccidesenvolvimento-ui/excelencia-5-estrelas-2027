@@ -10,10 +10,17 @@ import {
 import {
   avaliarConfirmacaoInterface,
   interpretarConfirmacaoInterface,
+  interpretarConciliacaoInterface,
+  interpretarPendenciaConfirmacao,
   type ComprovanteConfirmacao,
 } from "@/lib/contrato-confirmacao-interface";
 import { BlocoTitulo, Cabecalho } from "@/components/Elementos";
 import { modelos } from "@/lib/modelos";
+
+import {
+  interpretarEscopoSessao,
+  comTravaConfirmacao,
+} from "@/lib/isolamento-confirmacao-interface";
 
 const TIPOS = [
   "produtividade",
@@ -85,11 +92,20 @@ type Preparacao = {
 const MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-const CHAVE_PENDENCIA =
+const CHAVE_PENDENCIA_LEGADA =
   "excelencia2027.confirmacao-notas-pendente.v1";
 
+const AMBIENTE_PILOTO =
+  process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED === "true";
+
+const CONFIRMACAO_PILOTO =
+  AMBIENTE_PILOTO &&
+  process.env.NEXT_PUBLIC_EXCELENCIA_CONFIRMACAO_PILOTO_ENABLED === "true";
+
 const AMBIENTE_TESTE =
-  process.env.NEXT_PUBLIC_EXCELENCIA_CONFIRMACAO_CI_ENABLED === "true";
+  AMBIENTE_PILOTO
+    ? CONFIRMACAO_PILOTO
+    : process.env.NEXT_PUBLIC_EXCELENCIA_CONFIRMACAO_CI_ENABLED === "true";
 
 export default function PreviaNotasOperacional() {
   const [tipo, setTipo] = useState<Tipo>("produtividade");
@@ -120,54 +136,170 @@ export default function PreviaNotasOperacional() {
   const [referenciaPendente, setReferenciaPendente] =
     useState("");
 
-  const confirmacaoEmCurso = useRef(false);
+  const [chaveUsuario, setChaveUsuario] =
+    useState<string | null>(null);
 
-  const ocupado = carregando || preparando || confirmando;
+  const confirmacaoEmCurso = useRef(false);
+  const conciliacaoEmCurso = useRef(false);
+
+  const [conciliando, setConciliando] = useState(false);
+  const [mensagemConciliacao, setMensagemConciliacao] =
+    useState("");
+
+  const ocupado =
+    carregando || preparando || confirmando || conciliando;
 
   const bloqueioImportacao =
     necessitaConciliacao || !armazenamentoVerificado;
 
+  async function consultarChaveAutenticada() {
+
+    if (!AMBIENTE_PILOTO) {
+      return CHAVE_PENDENCIA_LEGADA;
+    }
+
+    const resposta = await fetch(
+      "/api/auth/piloto/sessao",
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      }
+    );
+
+    if (!resposta.ok) {
+      throw new Error(
+        "Sessão indisponível. Entre novamente."
+      );
+    }
+
+    return interpretarEscopoSessao(
+      await resposta.json()
+    );
+  }
+
   useEffect(() => {
+
+    let ativo = true;
+    let chave: string | null = null;
+
     setAgora(Date.now());
 
     function verificarPendencia() {
+
+      if (!ativo || !chave) return;
+
       try {
-        const pendencia = localStorage.getItem(CHAVE_PENDENCIA);
+
+        if (
+          AMBIENTE_PILOTO &&
+          localStorage.getItem(
+            CHAVE_PENDENCIA_LEGADA
+          ) !== null
+        ) {
+          setNecessitaConciliacao(true);
+          setReferenciaPendente("");
+          setArmazenamentoVerificado(false);
+
+          setMensagemConciliacao(
+            "Existe uma referência antiga sem proprietário " +
+            "identificado. Solicite a conferência da equipe. " +
+            "A referência foi preservada."
+          );
+
+          return;
+        }
+
+        const pendencia =
+          localStorage.getItem(chave);
+
+        setNecessitaConciliacao(
+          pendencia !== null
+        );
+
+        setReferenciaPendente("");
 
         if (pendencia !== null) {
-          setNecessitaConciliacao(true);
 
           try {
-            const dados = JSON.parse(pendencia);
 
-            if (
-              typeof dados.preparacaoId === "string" &&
-              /^[a-f0-9]{32}$/.test(dados.preparacaoId)
-            ) {
-              setReferenciaPendente(dados.preparacaoId);
+            const dados =
+              interpretarPendenciaConfirmacao(
+                JSON.parse(pendencia)
+              );
+
+            if (dados) {
+              setReferenciaPendente(
+                dados.preparacaoId
+              );
             }
+
           } catch {
-            // Marcador inconsistente também exige conciliação.
+            // Marcador inválido permanece preservado.
           }
         }
 
         setArmazenamentoVerificado(true);
+
       } catch {
+
         setNecessitaConciliacao(true);
         setArmazenamentoVerificado(false);
+
+        setMensagemConciliacao(
+          "Armazenamento seguro indisponível."
+        );
       }
     }
 
-    verificarPendencia();
+    async function inicializar() {
 
-    const timer = window.setInterval(
-      () => setAgora(Date.now()),
-      1000
-    );
+      try {
 
-    function armazenamentoAlterado(evento: StorageEvent) {
+        if (
+          AMBIENTE_PILOTO &&
+          (
+            !window.isSecureContext ||
+            typeof navigator.locks?.request !== "function"
+          )
+        ) {
+          throw new Error(
+            "Proteção entre abas indisponível."
+          );
+        }
+
+        const identificador =
+          await consultarChaveAutenticada();
+
+        if (!ativo) return;
+
+        chave = identificador;
+
+        setChaveUsuario(identificador);
+
+        verificarPendencia();
+
+      } catch {
+
+        if (!ativo) return;
+
+        setArmazenamentoVerificado(false);
+        setNecessitaConciliacao(true);
+
+        setMensagemConciliacao(
+          "Não foi possível validar a sessão e o " +
+          "armazenamento seguro. Entre novamente."
+        );
+      }
+    }
+
+    function armazenamentoAlterado(
+      evento: StorageEvent
+    ) {
+
       if (
-        evento.key === CHAVE_PENDENCIA ||
+        evento.key === chave ||
+        evento.key === CHAVE_PENDENCIA_LEGADA ||
         evento.key === null
       ) {
         verificarPendencia();
@@ -179,7 +311,17 @@ export default function PreviaNotasOperacional() {
       armazenamentoAlterado
     );
 
+    const timer = window.setInterval(
+      () => setAgora(Date.now()),
+      1000
+    );
+
+    void inicializar();
+
     return () => {
+
+      ativo = false;
+
       window.clearInterval(timer);
 
       window.removeEventListener(
@@ -187,6 +329,7 @@ export default function PreviaNotasOperacional() {
         armazenamentoAlterado
       );
     };
+
   }, []);
 
   const estadoConfirmacao =
@@ -509,7 +652,78 @@ export default function PreviaNotasOperacional() {
   }
 
 
+  async function executarComIsolamento(
+    executar: (chave: string) => Promise<void>
+  ) {
+
+    if (!AMBIENTE_PILOTO) {
+      return executar(CHAVE_PENDENCIA_LEGADA);
+    }
+
+    if (!chaveUsuario || !armazenamentoVerificado) {
+      throw new Error(
+        "Armazenamento ainda não autorizado."
+      );
+    }
+
+    const chaveEsperada = chaveUsuario;
+
+    return comTravaConfirmacao(async () => {
+
+      const chaveAtual =
+        await consultarChaveAutenticada();
+
+      if (chaveAtual !== chaveEsperada) {
+
+        setArmazenamentoVerificado(false);
+
+        throw new Error(
+          "A identidade autenticada mudou. " +
+          "Recarregue a página antes de continuar."
+        );
+      }
+
+      if (
+        localStorage.getItem(
+          CHAVE_PENDENCIA_LEGADA
+        ) !== null
+      ) {
+
+        setNecessitaConciliacao(true);
+        setReferenciaPendente("");
+        setArmazenamentoVerificado(false);
+
+        throw new Error(
+          "Existe uma referência antiga que precisa " +
+          "ser conferida pela equipe responsável."
+        );
+      }
+
+      return executar(chaveAtual);
+    });
+  }
+
   async function confirmarImportacao() {
+
+    try {
+
+      await executarComIsolamento(
+        confirmarImportacaoIsolada
+      );
+
+    } catch (falha) {
+
+      setErroConfirmacao(
+        falha instanceof Error
+          ? falha.message
+          : "Não foi possível obter a trava segura."
+      );
+    }
+  }
+
+  async function confirmarImportacaoIsolada(
+    CHAVE_PENDENCIA: string
+  ) {
 
     if (
       !arquivo ||
@@ -555,6 +769,18 @@ export default function PreviaNotasOperacional() {
       // Não armazenar XLSX, nomes, matrículas ou credenciais.
 
       if (localStorage.getItem(CHAVE_PENDENCIA) !== null) {
+
+        const pendenciaExistente =
+          interpretarPendenciaConfirmacao(
+            JSON.parse(
+              localStorage.getItem(CHAVE_PENDENCIA) ?? "null"
+            )
+          );
+
+        setReferenciaPendente(
+          pendenciaExistente?.preparacaoId ?? ""
+        );
+
         setNecessitaConciliacao(true);
         confirmacaoEmCurso.current = false;
         return;
@@ -619,6 +845,19 @@ export default function PreviaNotasOperacional() {
           esperada
         );
 
+      // No piloto, uma rejeicao da tentativa nao comprova
+      // necessariamente a inexistencia de uma confirmacao anterior.
+      // Preservar o marcador ate a consulta conclusiva.
+
+      if (
+        AMBIENTE_PILOTO &&
+        interpretacao.estado !== "confirmada"
+      ) {
+        setNecessitaConciliacao(true);
+        setErroConfirmacao(interpretacao.mensagem);
+        return;
+      }
+
       if (interpretacao.estado === "indeterminada") {
         setNecessitaConciliacao(true);
         setErroConfirmacao(interpretacao.mensagem);
@@ -640,7 +879,9 @@ export default function PreviaNotasOperacional() {
       );
 
       if (
-        marcador?.preparacaoId !== esperada.preparacaoId
+        marcador?.preparacaoId !== esperada.preparacaoId ||
+        marcador?.tipo !== esperada.tipo ||
+        marcador?.quantidade !== esperada.quantidade
       ) {
         setNecessitaConciliacao(true);
         return;
@@ -648,6 +889,7 @@ export default function PreviaNotasOperacional() {
 
       localStorage.removeItem(CHAVE_PENDENCIA);
       setReferenciaPendente("");
+      setNecessitaConciliacao(false);
       setCiencia(false);
 
     } catch {
@@ -661,6 +903,154 @@ export default function PreviaNotasOperacional() {
     } finally {
       confirmacaoEmCurso.current = false;
       setConfirmando(false);
+    }
+  }
+
+  async function consultarResultadoImportacao() {
+
+    try {
+
+      await executarComIsolamento(
+        consultarResultadoImportacaoIsolada
+      );
+
+    } catch (falha) {
+
+      setMensagemConciliacao(
+        falha instanceof Error
+          ? falha.message
+          : "Não foi possível obter a trava segura."
+      );
+    }
+  }
+
+  async function consultarResultadoImportacaoIsolada(
+    CHAVE_PENDENCIA: string
+  ) {
+
+    if (
+      !CONFIRMACAO_PILOTO ||
+      !necessitaConciliacao ||
+      ocupado ||
+      confirmacaoEmCurso.current ||
+      conciliacaoEmCurso.current
+    ) {
+      return;
+    }
+
+    conciliacaoEmCurso.current = true;
+    setConciliando(true);
+    setMensagemConciliacao("");
+
+    try {
+
+      const original = localStorage.getItem(CHAVE_PENDENCIA);
+
+      const pendencia = interpretarPendenciaConfirmacao(
+        JSON.parse(original ?? "null")
+      );
+
+      if (!pendencia) {
+        setMensagemConciliacao(
+          "Referência de importação indisponível ou inválida. " +
+          "Solicite a conferência da equipe responsável."
+        );
+        return;
+      }
+
+      const parametros = new URLSearchParams({
+        preparacaoId: pendencia.preparacaoId,
+      });
+
+      const resposta = await fetch(
+        `${base}/api/importacoes/notas/conciliar?${parametros}`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.timeout(30000),
+        }
+      );
+
+      if (resposta.status === 401) {
+        setMensagemConciliacao(
+          "Sua sessão expirou. Entre novamente para consultar o resultado. " +
+          "A referência foi preservada."
+        );
+        return;
+      }
+
+      const dados: unknown = await resposta.json();
+
+      const interpretacao =
+        interpretarConciliacaoInterface(
+          resposta.status,
+          dados,
+          pendencia
+        );
+
+      if (interpretacao.estado !== "confirmada") {
+
+        setMensagemConciliacao(
+          interpretacao.mensagem
+        );
+
+        return;
+      }
+
+      // Conferir se outra aba modificou a pendencia.
+      // Nunca apagar a referencia de uma tentativa diferente.
+
+      if (
+        localStorage.getItem(CHAVE_PENDENCIA) !== original
+      ) {
+
+        setMensagemConciliacao(
+          "A referência foi modificada em outra aba. " +
+          "Recarregue a página antes de continuar."
+        );
+
+        return;
+      }
+
+      localStorage.removeItem(CHAVE_PENDENCIA);
+
+      setResultado(null);
+      setPreparacao(null);
+      setArquivo(null);
+      setCiencia(false);
+      setErro("");
+      setErroPreparacao("");
+      setErroConfirmacao("");
+
+      setComprovante(interpretacao.comprovante);
+
+      setReferenciaPendente("");
+      setNecessitaConciliacao(false);
+      setArmazenamentoVerificado(true);
+
+      setMensagemConciliacao(
+        "Resultado recuperado diretamente do servidor."
+      );
+
+      const campo = document.getElementById(
+        "notas-arquivo"
+      ) as HTMLInputElement | null;
+
+      if (campo) campo.value = "";
+
+    } catch {
+
+      setMensagemConciliacao(
+        "Não foi possível consultar o resultado. " +
+        "A referência permanece preservada. " +
+        "Não reenvie a planilha."
+      );
+
+    } finally {
+
+      conciliacaoEmCurso.current = false;
+      setConciliando(false);
     }
   }
 
@@ -780,8 +1170,68 @@ export default function PreviaNotasOperacional() {
             <p>
               Novas importações estão bloqueadas nesta tela.
             </p>
+
+            {CONFIRMACAO_PILOTO && (
+              <button
+                type="button"
+                className="botao"
+                disabled={
+                  ocupado ||
+                  !referenciaPendente ||
+                  !armazenamentoVerificado
+                }
+                onClick={consultarResultadoImportacao}
+              >
+                {conciliando
+                  ? "Consultando resultado..."
+                  : "Consultar resultado da importação"}
+              </button>
+            )}
+
+            {mensagemConciliacao && (
+              <p role="status">{mensagemConciliacao}</p>
+            )}
           </div>
         )}
+
+              {comprovante && (
+                <div className="bloco-info" role="status">
+                  <h3>Importação confirmada</h3>
+
+                  <p>
+                    <strong>Registros gravados:</strong>{" "}
+                    {comprovante.inseridos}
+                  </p>
+
+                  <p>
+                    <strong>Protocolo:</strong>{" "}
+                    <code>{comprovante.importacaoId}</code>
+                  </p>
+
+                  <p>
+                    Gravação confirmada pelo servidor.
+                  </p>
+
+                  <p>
+                    <strong>Pilar:</strong>{" "}
+                    {comprovante.tipo}
+                  </p>
+
+                  <p>
+                    <strong>Preparação:</strong>{" "}
+                    <code>{comprovante.preparacaoId}</code>
+                  </p>
+
+                  <p>
+                    {AMBIENTE_PILOTO ? "Ambiente piloto de homologação." : "Ambiente descartável de testes."}
+                  </p>
+                </div>
+              )}
+
+        {!necessitaConciliacao &&
+          mensagemConciliacao && (
+            <p role="status">{mensagemConciliacao}</p>
+          )}
 
         {erro && <p role="alert">{erro}</p>}
 
@@ -919,30 +1369,6 @@ export default function PreviaNotasOperacional() {
                 <p role="alert">{erroConfirmacao}</p>
               )}
 
-              {comprovante && (
-                <div className="bloco-info" role="status">
-                  <h3>Importação confirmada</h3>
-
-                  <p>
-                    <strong>Registros gravados:</strong>{" "}
-                    {comprovante.inseridos}
-                  </p>
-
-                  <p>
-                    <strong>Protocolo:</strong>{" "}
-                    <code>{comprovante.importacaoId}</code>
-                  </p>
-
-                  <p>
-                    Gravação confirmada pelo servidor.
-                  </p>
-
-                  <p>
-                    Ambiente descartável de testes.
-                  </p>
-                </div>
-              )}
-
               {preparacao && (
                 <div role="status">
                   <h3>Preparação validada</h3>
@@ -1007,8 +1433,9 @@ export default function PreviaNotasOperacional() {
                     !necessitaConciliacao && (
                     <div>
                       <p>
-                        Confirmação disponível exclusivamente
-                        no ambiente descartável de testes.
+                        {AMBIENTE_PILOTO
+                          ? "Confirmação disponível no ambiente piloto de homologação."
+                          : "Confirmação disponível exclusivamente no ambiente descartável de testes."}
                       </p>
 
                       <label>

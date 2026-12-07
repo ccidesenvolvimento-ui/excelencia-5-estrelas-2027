@@ -5,12 +5,18 @@ import { createBrowserClient } from "@supabase/ssr";
 import { SetaEntrada } from "@/components/EntradaInstitucional";
 import styles from "@/app/entrada.module.css";
 
-const habilitado =
+const piloto =
+  process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED === "true";
+
+const habilitadoSupabase =
   process.env.NEXT_PUBLIC_SUPABASE_LOGIN_ENABLED === "true" &&
   Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
   Boolean(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.startsWith("sb_publishable_"));
 
+const habilitado = piloto || habilitadoSupabase;
+
 function clienteNavegador() {
+  if (piloto) return null;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const chave = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!habilitado || !url || !chave) return null;
@@ -35,7 +41,85 @@ export function FormularioLoginSupabase() {
   const [mensagem, setMensagem] = useState("");
   const [usuario, setUsuario] = useState<string | null>(null);
 
+  const [permissoes, setPermissoes] = useState<string[]>([]);
+  const [verificando, setVerificando] = useState(piloto);
+
+  const destinos = [
+    ["Importações:Visualizar", "/importacoes", "Acessar importações"],
+    ["Visão geral:Visualizar", "/visao-geral", "Acessar visão geral"],
+    ["Ranking e relatórios:Visualizar", "/ranking", "Acessar ranking"],
+  ];
+
+  const destino = destinos.find(
+    ([permissao]) => permissoes.includes(permissao)
+  );
+
   useEffect(() => {
+
+    if (piloto) {
+
+      const controller = new AbortController();
+
+      void (async () => {
+
+        try {
+
+          const resposta = await fetch(
+            "/api/auth/piloto/sessao",
+            {
+              credentials: "same-origin",
+              cache: "no-store",
+              signal: controller.signal,
+            }
+          );
+
+          if (resposta.status === 401) {
+            setUsuario(null);
+            setPermissoes([]);
+            return;
+          }
+
+          if (!resposta.ok) {
+            throw new Error("Sessao indisponivel.");
+          }
+
+          const dados = await resposta.json();
+
+          if (
+            dados.autenticado !== true ||
+            typeof dados.nome !== "string" ||
+            !Array.isArray(dados.permissoes) ||
+            dados.permissoes.some(
+              (p: unknown) => typeof p !== "string"
+            )
+          ) {
+            throw new Error("Sessao invalida.");
+          }
+
+          if (!controller.signal.aborted) {
+            setUsuario(dados.nome);
+            setPermissoes(dados.permissoes);
+          }
+
+        } catch {
+
+          if (!controller.signal.aborted) {
+            setMensagem(
+              "Não foi possível consultar a sessão."
+            );
+          }
+
+        } finally {
+
+          if (!controller.signal.aborted) {
+            setVerificando(false);
+          }
+        }
+      })();
+
+      return () => controller.abort();
+    }
+
     if (!habilitado) return;
     const cliente = clienteNavegador();
     if (!cliente) return;
@@ -55,7 +139,94 @@ export function FormularioLoginSupabase() {
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (!habilitado || ocupado) return;
+    if (!habilitado || ocupado || verificando) return;
+
+    if (piloto) {
+
+      setOcupado(true);
+      setMensagem("");
+
+      try {
+
+        const resposta = await fetch(
+          "/api/auth/piloto/login",
+          {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              email: email.trim(),
+              senha,
+            }),
+            signal: AbortSignal.timeout(60000),
+          }
+        );
+
+        if (!resposta.ok) {
+
+          setMensagem(
+            resposta.status === 401
+              ? "Não foi possível entrar. Confira suas credenciais."
+              : "Acesso indisponível. Procure a equipe responsável."
+          );
+
+          return;
+        }
+
+        const login = await resposta.json();
+
+        if (login.autenticado !== true) {
+          throw new Error("Login invalido.");
+        }
+
+        const consulta = await fetch(
+          "/api/auth/piloto/sessao",
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: AbortSignal.timeout(30000),
+          }
+        );
+
+        if (!consulta.ok) {
+          throw new Error("Sessao nao confirmada.");
+        }
+
+        const contexto = await consulta.json();
+
+        if (
+          contexto.autenticado !== true ||
+          typeof contexto.nome !== "string" ||
+          !Array.isArray(contexto.permissoes) ||
+          contexto.permissoes.some(
+            (p: unknown) => typeof p !== "string"
+          )
+        ) {
+          throw new Error("Contexto invalido.");
+        }
+
+        setUsuario(contexto.nome);
+        setPermissoes(contexto.permissoes);
+        setMensagem("Sessão autenticada com sucesso.");
+
+      } catch {
+
+        setMensagem(
+          "Não foi possível confirmar sua sessão. Recarregue a página."
+        );
+
+      } finally {
+
+        setSenha("");
+        setOcupado(false);
+      }
+
+      return;
+    }
+
     const cliente = clienteNavegador();
     if (!cliente) {
       setMensagem("Autenticação indisponível. Procure a equipe de desenvolvimento.");
@@ -89,6 +260,58 @@ export function FormularioLoginSupabase() {
   }
 
   async function sair() {
+
+    if (piloto) {
+
+      if (ocupado) return;
+
+      setOcupado(true);
+      setMensagem("");
+
+      try {
+
+        const resposta = await fetch(
+          "/api/auth/piloto/logout",
+          {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: AbortSignal.timeout(30000),
+          }
+        );
+
+        if (resposta.status !== 200 &&
+            resposta.status !== 503) {
+          throw new Error("Logout indisponivel.");
+        }
+
+        setUsuario(null);
+        setPermissoes([]);
+        setEmail("");
+        setSenha("");
+
+        const dados = await resposta.json();
+
+        setMensagem(
+          resposta.ok && dados.revogacaoConfirmada === true
+            ? "Sessão encerrada."
+            : "Revogação remota não confirmada. Procure a equipe responsável."
+        );
+
+      } catch {
+
+        setMensagem(
+          "Não foi possível confirmar a saída. Tente novamente."
+        );
+
+      } finally {
+
+        setOcupado(false);
+      }
+
+      return;
+    }
+
     const cliente = clienteNavegador();
     if (!cliente || ocupado) return;
     setOcupado(true);
@@ -105,6 +328,12 @@ export function FormularioLoginSupabase() {
     } finally {
       setOcupado(false);
     }
+  }
+
+  if (piloto && verificando) {
+    return <p className={styles.loginNotice} role="status">
+      Verificando sessão...
+    </p>;
   }
 
   if (!habilitado) {
@@ -124,7 +353,23 @@ export function FormularioLoginSupabase() {
   if (usuario) {
     return <>
       <div className={styles.availability}><span className={styles.statusDot}/><span>Identidade autenticada</span></div>
-      <p className={styles.loginNotice}>Sessão de teste: {usuario}. Nenhum acesso a avaliações ou colaboradores foi liberado.</p>
+      <p className={styles.loginNotice}>
+        {piloto
+          ? `Bem-vindo(a), ${usuario}.`
+          : `Sessão de teste: ${usuario}. Nenhum acesso a avaliações ou colaboradores foi liberado.`}
+      </p>
+
+      {piloto && (
+        destino ? (
+          <a href={destino[1]} className={styles.loginButton}>
+            {destino[2]} <SetaEntrada />
+          </a>
+        ) : (
+          <p className={styles.loginNotice}>
+            Sua sessão está autenticada, mas ainda não há áreas liberadas para sua conta.
+          </p>
+        )
+      )}
       <button type="button" className={styles.loginButton} disabled={ocupado} onClick={() => void sair()}>
         {ocupado ? "Encerrando sessão..." : "Sair da sessão"} <SetaEntrada />
       </button>
@@ -133,15 +378,19 @@ export function FormularioLoginSupabase() {
   }
 
   return <>
-    <div className={styles.availability} id="estado-acesso"><span className={styles.statusDot}/><span>Autenticação Supabase — Testes</span></div>
+    <div className={styles.availability} id="estado-acesso"><span className={styles.statusDot}/><span>{piloto ? "Autenticação segura — Piloto" : "Autenticação Supabase — Testes"}</span></div>
     <form className={styles.fields} onSubmit={enviar} aria-describedby="estado-acesso aviso-login">
       <label htmlFor="email-corporativo">E-mail corporativo</label>
       <input id="email-corporativo" type="email" placeholder="seu.nome@empresa.com.br" autoComplete="username" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />
       <label htmlFor="senha-corporativa">Senha</label>
-      <input id="senha-corporativa" type="password" placeholder="Sua senha corporativa" autoComplete="current-password" required value={senha} onChange={e => setSenha(e.target.value)} />
-      <button type="submit" disabled={ocupado} className={styles.loginButton}>{ocupado ? "Validando..." : "Entrar (teste)"} <SetaEntrada /></button>
+      <input id="senha-corporativa" type="password" placeholder="Sua senha corporativa" autoComplete="current-password" required maxLength={1024} value={senha} onChange={e => setSenha(e.target.value)} />
+      <button type="submit" disabled={ocupado} className={styles.loginButton}>{ocupado ? "Validando..." : piloto ? "Entrar" : "Entrar (teste)"} <SetaEntrada /></button>
     </form>
-    <p id="aviso-login" className={styles.loginNotice}>Acesso temporário para contas previamente criadas pela equipe. Ainda não é possível consultar dados reais.</p>
+    <p id="aviso-login" className={styles.loginNotice}>
+      {piloto
+        ? "Ambiente de homologação. Acesso restrito às contas autorizadas pela equipe."
+        : "Acesso temporário para contas previamente criadas pela equipe. Ainda não é possível consultar dados reais."}
+    </p>
     <p className={styles.loginNotice} role="status" aria-live="polite">{mensagem}</p>
   </>;
 }

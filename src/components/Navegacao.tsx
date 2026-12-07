@@ -17,6 +17,18 @@ const itens: ItemMenu[] = [
   { url: "/diagnostico", titulo: "Testes e erros", icone: "diagnostico" },
   { url: "/motorista", titulo: "Portal do motorista", icone: "rh" },
 ];
+const permissoesPiloto: Record<string, string> = {
+  "/visao-geral": "Visão geral:Visualizar",
+  "/ranking": "Ranking e relatórios:Visualizar",
+  "/importacoes": "Importações:Visualizar",
+};
+
+type SessaoNavegacao = {
+  caminho: string;
+  nome: string;
+  permissoes: string[];
+};
+
 const CHAVE_MENU = "excelencia-5-estrelas-sidebar-modo-v05";
 type ModoMenu = "flutuante" | "fixo";
 
@@ -43,9 +55,184 @@ function observarModoMenu(atualizar: () => void): () => void {
   };
 }
 
-export function Navegacao({ children }: { children: ReactNode }) {
+export function Navegacao({
+  children,
+  piloto = false,
+}: {
+  children: ReactNode;
+  piloto?: boolean;
+}) {
   const caminho = (usePathname() || "/").replace(/\/+$/, "") || "/";
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+  const paginaEntrada =
+    caminho === "/" ||
+    caminho === "/login" ||
+    caminho === `${base}/login` ||
+    Boolean(base && caminho === base) ||
+    caminho === "/motorista" ||
+    caminho.startsWith("/motorista/") ||
+    Boolean(base && (
+      caminho === `${base}/motorista` ||
+      caminho.startsWith(`${base}/motorista/`)
+    ));
+
+  const [sessao, setSessao] =
+    useState<SessaoNavegacao | null>(null);
+
+  const [falhaSessao, setFalhaSessao] =
+    useState("");
+
+  const [saindo, setSaindo] =
+    useState(false);
+
+  const sessaoAtual =
+    sessao?.caminho === caminho ? sessao : null;
+
+  const itensDisponiveis = piloto
+    ? itens.filter(item =>
+        sessaoAtual !== null &&
+        Object.hasOwn(permissoesPiloto, item.url) &&
+        sessaoAtual.permissoes.includes(
+          permissoesPiloto[item.url]
+        )
+      )
+    : itens;
+
+  useEffect(() => {
+
+    if (!piloto || paginaEntrada) return;
+
+    const controller = new AbortController();
+
+    let ativo = true;
+
+    const timer = window.setTimeout(
+      () => controller.abort(),
+      30000
+    );
+
+    setSessao(null);
+    setFalhaSessao("");
+
+    void (async () => {
+
+      try {
+
+        const resposta = await fetch(
+          "/api/auth/piloto/sessao",
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+
+        if (!ativo) return;
+
+        if (resposta.status === 401) {
+          window.location.replace(`${base}/login`);
+          return;
+        }
+
+        if (!resposta.ok) {
+          throw new Error("Sessao indisponivel");
+        }
+
+        const dados = await resposta.json();
+
+        if (
+          dados.autenticado !== true ||
+          typeof dados.nome !== "string" ||
+          !dados.nome.trim() ||
+          !Array.isArray(dados.permissoes) ||
+          dados.permissoes.some(
+            (p: unknown) => typeof p !== "string"
+          )
+        ) {
+          throw new Error("Sessao invalida");
+        }
+
+        if (ativo) {
+          setSessao({
+            caminho,
+            nome: dados.nome,
+            permissoes: dados.permissoes,
+          });
+        }
+
+      } catch {
+
+        if (ativo) {
+          setSessao(null);
+          setFalhaSessao(
+            "Não foi possível verificar sua sessão. Recarregue a página."
+          );
+        }
+
+      } finally {
+        window.clearTimeout(timer);
+      }
+
+    })();
+
+    return () => {
+      ativo = false;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+
+  }, [piloto, paginaEntrada, caminho, base]);
+
+  async function encerrarSessao() {
+
+    if (!piloto || saindo) return;
+
+    setSaindo(true);
+    setFalhaSessao("");
+
+    try {
+
+      const resposta = await fetch(
+        "/api/auth/piloto/logout",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.timeout(30000),
+        }
+      );
+
+      if (resposta.status === 401) {
+        setSessao(null);
+        window.location.replace(`${base}/login`);
+        return;
+      }
+
+      const dados = await resposta.json();
+
+      if (
+        !resposta.ok ||
+        dados.revogacaoConfirmada !== true
+      ) {
+        throw new Error("Revogacao nao confirmada");
+      }
+
+      setSessao(null);
+
+      window.location.replace(`${base}/login`);
+
+    } catch {
+
+      setSessao(null);
+      setFalhaSessao(
+        "Não foi possível confirmar o encerramento da sessão. Tente sair novamente."
+      );
+
+    } finally {
+      setSaindo(false);
+    }
+  }
   // No primeiro acesso a navegação começa flutuante. Só o botão superior fixa o menu.
   const modoPersistido = useSyncExternalStore(
     observarModoMenu,
@@ -109,7 +296,7 @@ export function Navegacao({ children }: { children: ReactNode }) {
     >
       <div className="branding">
         <div className="branding-top">
-          <Link href="/visao-geral" className="branding-home" aria-label="Ir para Visão geral" onClick={() => { setMobileAberto(false); if (flutuante) setExpansaoTemporaria(false); }}>
+          <Link href={piloto ? (itensDisponiveis[0]?.url ?? "/login") : "/visao-geral"} className="branding-home" aria-label={piloto ? "Página inicial autorizada" : "Ir para Visão geral"} onClick={() => { setMobileAberto(false); if (flutuante) setExpansaoTemporaria(false); }}>
             <img className="branding-imagem" src={`${base}/marca-programa.png`} alt="Programa Excelência 5 Estrelas" />
             <span className="branding-marca-mini"><img className="estrela-oficial-mini" src={`${base}/estrela-oficial-5-estrelas.png`} alt="Símbolo oficial do Programa 5 Estrelas" /></span>
           </Link>
@@ -127,12 +314,12 @@ export function Navegacao({ children }: { children: ReactNode }) {
         </div>
         <span className="branding-subtitulo">Plataforma de avaliação · 2027</span>
       </div>
-      <div className="ambiente" title="Ambiente demonstrativo sem dados reais">
+      <div className="ambiente" title={piloto ? "Ambiente piloto de homologação" : "Ambiente demonstrativo sem dados reais"}>
         <span className="ambiente-ponto" aria-hidden="true" />
-        <span className="ambiente-texto">AMBIENTE DE DEMONSTRAÇÃO</span>
+        <span className="ambiente-texto">{piloto ? "AMBIENTE DE HOMOLOGAÇÃO" : "AMBIENTE DE DEMONSTRAÇÃO"}</span>
       </div>
       <nav id="menu-lateral" className="menu" aria-label="Páginas do sistema">
-        {itens.map(item => <Link
+        {itensDisponiveis.map(item => <Link
           key={item.url}
           href={item.url}
           aria-label={item.titulo}
@@ -150,8 +337,16 @@ export function Navegacao({ children }: { children: ReactNode }) {
         </Link>)}
       </nav>
       <div className="sidebar-rodape">
-        <span className="rodape-expandido">Dados fictícios · Nenhuma informação corporativa<br/>v0.8 · Protótipo visual</span>
-        <span className="rodape-recolhido" aria-label="Protótipo versão 0.8">v0.8</span>
+        <span className="rodape-expandido">
+          {piloto
+            ? "Piloto operacional · Dados de homologação"
+            : "Dados fictícios · Nenhuma informação corporativa"}
+          <br/>
+          {piloto ? "2027 · Acesso restrito" : "v0.8 · Protótipo visual"}
+        </span>
+        <span className="rodape-recolhido" aria-label={piloto ? "Piloto operacional" : "Protótipo versão 0.8"}>
+          {piloto ? "2027" : "v0.8"}
+        </span>
       </div>
     </aside>
 
@@ -161,9 +356,40 @@ export function Navegacao({ children }: { children: ReactNode }) {
           <IconeSistema nome="menu" tamanho={22}/>
         </button>
         <div><strong>Excelência 5 Estrelas</strong><span>Programa de reconhecimento operacional</span></div>
-        <span className="chip-demo">DEMO · 2027</span>
+        {piloto ? (
+          <div className="sessao-piloto-cabecalho">
+            <span className="chip-demo">PILOTO · 2027</span>
+
+            {sessaoAtual && !saindo && (
+              <span className="sessao-piloto-usuario">
+                {sessaoAtual.nome}
+              </span>
+            )}
+
+            <button
+              type="button"
+              className="botao"
+              disabled={saindo}
+              onClick={() => void encerrarSessao()}
+            >
+              {saindo ? "Encerrando..." : "Sair"}
+            </button>
+          </div>
+        ) : (
+          <span className="chip-demo">DEMO · 2027</span>
+        )}
       </header>
-      <div className="area-conteudo">{children}</div>
+      <div className="area-conteudo">
+        {!piloto ? children : falhaSessao ? (
+          <div className="bloco-info" role="alert">
+            {falhaSessao}
+          </div>
+        ) : sessaoAtual && !saindo ? children : (
+          <div className="bloco-info" role="status">
+            Verificando sessão...
+          </div>
+        )}
+      </div>
     </div>
     {mobileAberto && <button type="button" className="overlay" aria-label="Fechar menu lateral" onClick={() => setMobileAberto(false)} />}
   </div>;

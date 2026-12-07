@@ -5,9 +5,22 @@ import {
 } from "@/lib/supabase/autorizacao-servidor";
 
 import {
-  criarClienteAutenticadoServidor,
-  verificarUsuarioSupabase,
-} from "@/lib/supabase/sessao-servidor";
+  identidadeImportacaoNotas,
+  executarConsultaImportacao,
+  requisicaoNotasPilotoAutorizada,
+} from "@/lib/supabase/leitura-notas-piloto-servidor";
+
+import {
+  ambienteAuthPilotoSelecionado,
+  COOKIE_AUTH_PILOTO,
+  obterContextoAuthPilotoServidor,
+} from "@/lib/supabase/contexto-auth-piloto-servidor";
+
+import {
+  importacaoPilotoConfigurada,
+  confirmarNotasPilotoServidor,
+  consultarConfirmacaoPilotoServidor,
+} from "@/lib/supabase/importacoes-notas-piloto-servidor";
 
 import {
   confirmacaoCiHabilitada,
@@ -82,7 +95,18 @@ async function lerLimitado(request: NextRequest) {
 // antes de qualquer leitura de sessao ou arquivo.
 
 export async function POST(request: NextRequest) {
-  if (!confirmacaoCiHabilitada()) {
+
+  const piloto = ambienteAuthPilotoSelecionado();
+
+  const confirmacaoHabilitada = piloto
+    ? (
+        requisicaoNotasPilotoAutorizada(request) &&
+        process.env.EXCELENCIA_NOTAS_HTTP_CONFIRMACAO_PILOTO_ENABLED === "true" &&
+        importacaoPilotoConfigurada("confirmacao")
+      )
+    : confirmacaoCiHabilitada();
+
+  if (!confirmacaoHabilitada) {
     return responder({
       erro: "Confirmação de notas desabilitada.",
       podeConfirmar: false,
@@ -124,7 +148,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const usuario = await verificarUsuarioSupabase();
+    const usuario =
+      await identidadeImportacaoNotas(request);
 
     if (!usuario) {
       return responder({
@@ -145,7 +170,80 @@ export async function POST(request: NextRequest) {
       }, 403);
     }
 
-    const cliente = await criarClienteAutenticadoServidor();
+    if (
+      piloto &&
+      !contexto.permissoes.includes("Importações:Visualizar")
+    ) {
+      return responder({
+        erro: "Importacao nao autorizada.",
+        gravacaoExecutada: false,
+      }, 403);
+    }
+
+    // Antes de reconstruir o lote, verificar se a
+    // preparacao pertence ao usuario autenticado e
+    // se ja existe um resultado definitivo.
+
+    if (piloto) {
+
+      try {
+
+        const estado =
+          await consultarConfirmacaoPilotoServidor({
+            preparacaoId,
+            usuarioId: usuario.id,
+          });
+
+        if (estado.estado === "confirmada") {
+          return responder({
+            erro: "Preparacao ja consumida.",
+            necessitaConciliacao: true,
+          }, 409);
+        }
+
+        if (
+          estado.estado === "expirada_sem_consumo_visivel"
+        ) {
+          return responder({
+            erro: "Preparacao expirada.",
+            necessitaConciliacao: true,
+          }, 422);
+        }
+
+        if (estado.estado !== "pendente") {
+          return responder({
+            erro: "Estado da preparacao indisponivel.",
+            necessitaConciliacao: true,
+          }, 503);
+        }
+
+      } catch (erro: unknown) {
+
+        const codigo =
+          typeof erro === "object" &&
+          erro !== null &&
+          "code" in erro
+            ? erro.code
+            : undefined;
+
+        if (codigo === "42501") {
+          return responder({
+            erro: "Preparacao indisponivel ou nao autorizada.",
+            gravacaoExecutada: false,
+          }, 403);
+        }
+
+        return responder({
+          erro: "Consulta da preparacao indisponivel.",
+          necessitaConciliacao: true,
+        }, 503);
+      }
+    }
+
+    return await executarConsultaImportacao({
+      usuarioId: usuario.id,
+      contexto,
+    }, async cliente => {
 
     const { data: autorizado, error } = await cliente.rpc(
       "pode_importar_tipo",
@@ -282,8 +380,45 @@ export async function POST(request: NextRequest) {
       // integridade sao reconstruidos no servidor.
 
       try {
+        // Revalidar a sessao imediatamente antes
+        // de acionar o gateway de gravacao.
+
+        if (piloto) {
+
+          const contextoAtual =
+            await obterContextoAuthPilotoServidor(
+              request.cookies.get(COOKIE_AUTH_PILOTO)?.value
+            );
+
+          if (
+            !contextoAtual ||
+            contextoAtual.usuarioId !== usuario.id ||
+            !contextoAtual.permissoes.includes(
+              "Importações:Visualizar"
+            ) ||
+            !contextoAtual.permissoes.includes(
+              "importar:" + tipo
+            ) ||
+            resultado.registros.some(
+              registro =>
+                !contextoAtual.filiais.includes(
+                  registro.filialId
+                )
+            )
+          ) {
+            return responder({
+              erro: "Autorizacao atual indisponivel.",
+              gravacaoExecutada: false,
+            }, 403);
+          }
+        }
+
+        const confirmar = piloto
+          ? confirmarNotasPilotoServidor
+          : confirmarNotasServidor;
+
         const confirmacao =
-          await confirmarNotasServidor({
+          await confirmar({
             preparacaoId,
             usuarioId: usuario.id,
             buffer,
@@ -355,6 +490,7 @@ export async function POST(request: NextRequest) {
         gravacaoExecutada: false,
       }, 422);
     }
+    });
   } catch {
     return responder({
       erro: "Não foi possível autorizar a confirmação.",
