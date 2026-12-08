@@ -91,6 +91,7 @@ jobs:
           node scripts/testar-conciliacao-seguranca.cjs
           node scripts/testar-leitura-ranking-efetivo.cjs
           node scripts/testar-rh-temporal.cjs
+          node scripts/testar-vinculo-preparacao-rh0034.cjs
 
       - name: Testar ranking indicadores e relatorios
         run: node scripts/testar-ranking-operacional.cjs

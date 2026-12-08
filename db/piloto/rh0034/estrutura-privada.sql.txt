@@ -1,0 +1,931 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict ZoqWYstZIUaABj5MH3WBqjim7XzgNUMXO6PmQRmWczIsehhn0YVhJ7MduQohjV2
+
+-- Dumped from database version 16.15
+-- Dumped by pg_dump version 16.15
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: excelencia_rh0034_privado_piloto; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA excelencia_rh0034_privado_piloto;
+
+
+--
+-- Name: bloquear_estado_cadastral(uuid[]); Type: FUNCTION; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+CREATE FUNCTION excelencia_rh0034_privado_piloto.bloquear_estado_cadastral(p_filiais uuid[]) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+
+  v_usuario uuid := auth.uid();
+
+  v_filiais uuid[];
+
+BEGIN
+
+  IF v_usuario IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT public.pode_importar_tipo('rh0034')
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario pu
+       WHERE pu.usuario_id = v_usuario
+         AND pu.permissao = 'RH0034:Visualizar'
+     ) THEN
+
+    RAISE EXCEPTION 'RH0034 nao autorizado'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  -- A ordem deve permanecer identica
+  -- em todas as confirmacoes RH0034.
+  --
+  -- Consultas SELECT continuam permitidas.
+  -- Alteracoes concorrentes ficam bloqueadas.
+
+  LOCK TABLE
+    public.perfis,
+    public.permissoes_usuario,
+    public.filiais_usuario,
+    public.empresas,
+    public.filiais,
+    public.categorias,
+    public.colaboradores,
+    public.historico_categorias,
+    public.importacoes
+  IN SHARE ROW EXCLUSIVE MODE;
+
+  -- Revalidar autorizacao depois da aquisicao
+  -- dos bloqueios transacionais.
+
+  IF NOT public.eh_administrador_ativo()
+     OR NOT public.pode_importar_tipo('rh0034')
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario pu
+       WHERE pu.usuario_id = v_usuario
+         AND pu.permissao = 'RH0034:Visualizar'
+     ) THEN
+
+    RAISE EXCEPTION 'RH0034 nao autorizado'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  SELECT array_agg(
+    fu.filial_id ORDER BY fu.filial_id
+  )
+  INTO v_filiais
+  FROM public.filiais_usuario fu
+  WHERE fu.usuario_id = v_usuario;
+
+  IF p_filiais IS NULL
+     OR cardinality(p_filiais) = 0
+     OR array_position(p_filiais, NULL) IS NOT NULL
+     OR v_filiais IS DISTINCT FROM (
+       SELECT array_agg(id ORDER BY id)
+       FROM unnest(p_filiais) AS u(id)
+     ) THEN
+
+    RAISE EXCEPTION 'Escopo RH0034 divergente'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  RETURN true;
+
+END;
+$$;
+
+
+--
+-- Name: conciliar_confirmacao(text, text); Type: FUNCTION; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+CREATE FUNCTION excelencia_rh0034_privado_piloto.conciliar_confirmacao(p_preparacao_id text, p_arquivo_sha256 text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+DECLARE
+
+  v_usuario uuid := auth.uid();
+
+  v_confirmacao
+    excelencia_rh0034_privado_piloto.confirmacoes%ROWTYPE;
+
+BEGIN
+
+  IF v_usuario IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT public.pode_importar_tipo('rh0034')
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario pu
+       WHERE pu.usuario_id = v_usuario
+         AND pu.permissao = 'RH0034:Visualizar'
+     ) THEN
+
+    RAISE EXCEPTION 'Conciliacao RH0034 nao autorizada'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  IF p_preparacao_id IS NULL
+     OR p_preparacao_id !~ '^[a-f0-9]{32}$'
+     OR p_arquivo_sha256 IS NULL
+     OR p_arquivo_sha256 !~ '^[a-f0-9]{64}$' THEN
+
+    RAISE EXCEPTION 'Consulta RH0034 invalida'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  SELECT c.*
+  INTO v_confirmacao
+  FROM excelencia_rh0034_privado_piloto.confirmacoes c
+  WHERE c.preparacao_id = p_preparacao_id
+    AND c.arquivo_sha256 = p_arquivo_sha256
+    AND c.usuario_id = v_usuario;
+
+  IF NOT FOUND THEN
+
+    RETURN jsonb_build_object(
+
+      'estado', 'nao_localizada',
+
+      'confirmacaoComprovada', false,
+
+      'reenvioAutomaticoPermitido', false
+
+    );
+
+  END IF;
+
+  IF EXISTS (
+
+    SELECT 1
+    FROM unnest(v_confirmacao.filiais) AS f(id)
+    WHERE NOT public.pode_ler_filial(f.id)
+
+  ) THEN
+
+    RAISE EXCEPTION 'Escopo RH0034 nao autorizado'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  IF NOT EXISTS (
+
+    SELECT 1
+    FROM public.importacoes i
+    WHERE i.id = v_confirmacao.importacao_id
+      AND i.tipo = 'rh0034'
+      AND i.estado = 'confirmada'
+      AND i.sha256 = v_confirmacao.arquivo_sha256
+      AND i.criado_por = v_usuario
+
+  ) THEN
+
+    RAISE EXCEPTION 'Registro de conciliacao inconsistente'
+      USING ERRCODE = '23514';
+
+  END IF;
+
+  RETURN jsonb_build_object(
+
+    'estado', 'confirmada',
+
+    'confirmacaoComprovada', true,
+
+    'preparacaoId',
+      v_confirmacao.preparacao_id,
+
+    'importacaoId',
+      v_confirmacao.importacao_id,
+
+    'arquivoSha256',
+      v_confirmacao.arquivo_sha256,
+
+    'quantidade',
+      v_confirmacao.quantidade,
+
+    'inseridos',
+      v_confirmacao.inseridos,
+
+    'atualizados',
+      v_confirmacao.atualizados,
+
+    'inalterados',
+      v_confirmacao.inalterados,
+
+    'confirmadoEm',
+      v_confirmacao.confirmado_em,
+
+    'reenvioAutomaticoPermitido', false
+
+  );
+
+END;
+$_$;
+
+
+--
+-- Name: confirmar_com_registro(text, uuid[], text, text, text, bigint, jsonb, integer, integer, integer); Type: FUNCTION; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+CREATE FUNCTION excelencia_rh0034_privado_piloto.confirmar_com_registro(p_preparacao_id text, p_filiais uuid[], p_arquivo_sha256 text, p_registros_sha256 text, p_estado_sha256 text, p_expira_em bigint, p_registros jsonb, p_inseridos integer, p_atualizados integer, p_inalterados integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+DECLARE
+
+  v_usuario uuid := auth.uid();
+
+  v_resultado jsonb;
+
+  v_importacao uuid;
+
+  v_quantidade integer;
+
+  v_filiais uuid[];
+
+BEGIN
+
+  PERFORM
+    excelencia_rh0034_privado_piloto
+      .bloquear_estado_cadastral(p_filiais);
+
+  IF p_preparacao_id IS NULL
+     OR p_preparacao_id !~ '^[a-f0-9]{32}$'
+     OR p_arquivo_sha256 IS NULL
+     OR p_arquivo_sha256 !~ '^[a-f0-9]{64}$'
+     OR p_registros_sha256 IS NULL
+     OR p_registros_sha256 !~ '^[a-f0-9]{64}$'
+     OR p_estado_sha256 IS NULL
+     OR p_estado_sha256 !~ '^[a-f0-9]{64}$'
+     OR p_expira_em IS NULL
+     OR p_registros IS NULL
+     OR jsonb_typeof(p_registros) <> 'array'
+     OR p_inseridos IS NULL
+     OR p_atualizados IS NULL
+     OR p_inalterados IS NULL
+     OR p_inseridos < 0
+     OR p_atualizados < 0
+     OR p_inalterados < 0 THEN
+
+    RAISE EXCEPTION 'Preparacao RH0034 invalida'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  v_quantidade :=
+    jsonb_array_length(p_registros);
+
+  IF v_quantidade NOT BETWEEN 1 AND 10000
+     OR (
+       p_inseridos::bigint
+       + p_atualizados::bigint
+       + p_inalterados::bigint
+     ) <> v_quantidade THEN
+
+    RAISE EXCEPTION 'Quantidade RH0034 invalida'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  IF p_expira_em <=
+       floor(extract(
+         epoch FROM clock_timestamp()
+       ) * 1000)::bigint
+     OR p_expira_em >
+       floor(extract(
+         epoch FROM clock_timestamp()
+       ) * 1000)::bigint + 300000 THEN
+
+    RAISE EXCEPTION 'Preparacao RH0034 expirada'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM excelencia_rh0034_privado_piloto.confirmacoes c
+    WHERE c.preparacao_id = p_preparacao_id
+       OR c.arquivo_sha256 = p_arquivo_sha256
+  ) THEN
+
+    RAISE EXCEPTION 'Preparacao RH0034 ja utilizada'
+      USING ERRCODE = '23505';
+
+  END IF;
+
+  SELECT array_agg(id ORDER BY id)
+  INTO v_filiais
+  FROM unnest(p_filiais) AS u(id);
+
+  v_resultado :=
+    excelencia_rh0034_privado_piloto
+      .confirmar_importacao_interna(
+
+        p_registros,
+
+        'RH0034.xlsx',
+
+        p_arquivo_sha256
+
+      );
+
+  IF (v_resultado->>'gravacaoExecutada')::boolean
+       IS DISTINCT FROM true
+     OR (v_resultado->>'inseridos')::integer
+       IS DISTINCT FROM p_inseridos
+     OR (v_resultado->>'atualizados')::integer
+       IS DISTINCT FROM p_atualizados
+     OR (v_resultado->>'inalterados')::integer
+       IS DISTINCT FROM p_inalterados THEN
+
+    RAISE EXCEPTION 'Resultado RH0034 divergente'
+      USING ERRCODE = '23514';
+
+  END IF;
+
+  v_importacao :=
+    (v_resultado->>'importacaoId')::uuid;
+
+  IF NOT EXISTS (
+
+    SELECT 1
+    FROM public.importacoes i
+    WHERE i.id = v_importacao
+      AND i.tipo = 'rh0034'
+      AND i.estado = 'confirmada'
+      AND i.sha256 = p_arquivo_sha256
+      AND i.criado_por = v_usuario
+      AND i.total_linhas = v_quantidade
+
+  ) THEN
+
+    RAISE EXCEPTION 'Importacao RH0034 inconsistente'
+      USING ERRCODE = '23514';
+
+  END IF;
+
+  IF p_expira_em <=
+    floor(extract(
+      epoch FROM clock_timestamp()
+    ) * 1000)::bigint THEN
+
+    RAISE EXCEPTION 'Preparacao RH0034 expirada'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  INSERT INTO
+    excelencia_rh0034_privado_piloto.confirmacoes (
+
+      preparacao_id,
+      usuario_id,
+      filiais,
+      arquivo_sha256,
+      registros_sha256,
+      estado_sha256,
+      importacao_id,
+      quantidade,
+      inseridos,
+      atualizados,
+      inalterados
+
+    )
+  VALUES (
+
+    p_preparacao_id,
+    v_usuario,
+    v_filiais,
+    p_arquivo_sha256,
+    p_registros_sha256,
+    p_estado_sha256,
+    v_importacao,
+    v_quantidade,
+    p_inseridos,
+    p_atualizados,
+    p_inalterados
+
+  );
+
+  RETURN v_resultado || jsonb_build_object(
+
+    'preparacaoId', p_preparacao_id,
+
+    'registroConciliacaoCriado', true
+
+  );
+
+END;
+$_$;
+
+
+--
+-- Name: confirmar_importacao_interna(jsonb, text, text); Type: FUNCTION; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+CREATE FUNCTION excelencia_rh0034_privado_piloto.confirmar_importacao_interna(p_registros jsonb, p_arquivo_nome text, p_sha256 text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+DECLARE
+  v_usuario uuid;
+  v_importacao uuid;
+  v_linha jsonb;
+  v_empresa uuid;
+  v_filial uuid;
+  v_existente public.colaboradores%ROWTYPE;
+  v_id uuid;
+  v_matricula text;
+  v_nome text;
+  v_funcao text;
+  v_cargo text;
+  v_funcao_normalizada text;
+  v_cargo_normalizado text;
+  v_decisao text;
+  v_categoria_proposta integer;
+  v_secao text;
+  v_situacao text;
+  v_coligada text;
+  v_codigo_filial text;
+  v_chave text;
+  v_vistos text[] := ARRAY[]::text[];
+  v_inseridos integer := 0;
+  v_atualizados integer := 0;
+  v_inalterados integer := 0;
+  v_quantidade integer;
+BEGIN
+  v_usuario := auth.uid();
+
+  IF v_usuario IS NULL
+     OR NOT public.pode_importar_tipo('rh0034')
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario pu
+       WHERE pu.usuario_id = v_usuario
+         AND pu.permissao = 'RH0034:Visualizar'
+     ) THEN
+    RAISE EXCEPTION 'Importacao RH0034 nao autorizada'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_registros IS NULL
+     OR jsonb_typeof(p_registros) <> 'array'
+     OR jsonb_array_length(p_registros) NOT BETWEEN 1 AND 10000
+     OR p_arquivo_nome IS NULL
+     OR length(btrim(p_arquivo_nome)) NOT BETWEEN 1 AND 200
+     OR p_sha256 IS NULL
+     OR p_sha256 !~ '^[a-f0-9]{64}$' THEN
+    RAISE EXCEPTION 'Lote RH0034 invalido'
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- Serializa confirmacoes concorrentes desta funcionalidade.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('excelencia2027:rh0034:confirmacao')
+  );
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.importacoes
+    WHERE tipo = 'rh0034'
+      AND sha256 = p_sha256
+      AND estado = 'confirmada'
+  ) THEN
+    RAISE EXCEPTION 'Arquivo RH0034 ja confirmado'
+      USING ERRCODE = '23505';
+  END IF;
+
+  v_quantidade := jsonb_array_length(p_registros);
+
+  INSERT INTO public.importacoes (
+    tipo, arquivo_nome, sha256, estado,
+    total_linhas, criado_por
+  )
+  VALUES (
+    'rh0034', btrim(p_arquivo_nome), p_sha256,
+    'validando', v_quantidade, v_usuario
+  )
+  RETURNING id INTO v_importacao;
+
+  FOR v_linha IN
+    SELECT value
+    FROM jsonb_array_elements(p_registros)
+  LOOP
+    IF jsonb_typeof(v_linha) <> 'object' THEN
+      RAISE EXCEPTION 'Registro RH0034 invalido'
+        USING ERRCODE = '22023';
+    END IF;
+
+    v_coligada := btrim(v_linha->>'coligada');
+    v_codigo_filial := btrim(v_linha->>'filial');
+    v_matricula := btrim(v_linha->>'chapa');
+    v_nome := btrim(v_linha->>'nome');
+    v_funcao := btrim(COALESCE(v_linha->>'funcao', ''));
+    v_secao := btrim(COALESCE(v_linha->>'secao', ''));
+    v_situacao := btrim(COALESCE(v_linha->>'situacao', ''));
+
+    v_cargo := btrim(
+      COALESCE(v_linha->>'cargo', '')
+    );
+
+    IF length(v_cargo) > 200 THEN
+      RAISE EXCEPTION 'Cargo RH0034 invalido'
+        USING ERRCODE = '22023';
+    END IF;
+
+    v_funcao_normalizada := btrim(
+      regexp_replace(
+        upper(
+          regexp_replace(
+            normalize(v_funcao, NFD),
+            U&'[\0300-\036F]',
+            '',
+            'g'
+          ) COLLATE "C"
+        ),
+        '[^A-Z0-9]+',
+        ' ',
+        'g'
+      )
+    );
+
+    v_cargo_normalizado := btrim(
+      regexp_replace(
+        upper(
+          regexp_replace(
+            normalize(v_cargo, NFD),
+            U&'[\0300-\036F]',
+            '',
+            'g'
+          ) COLLATE "C"
+        ),
+        '[^A-Z0-9]+',
+        ' ',
+        'g'
+      )
+    );
+
+    v_categoria_proposta := NULL;
+
+    IF v_funcao_normalizada = ''
+       AND v_cargo_normalizado = '' THEN
+
+      v_decisao := 'pendente';
+
+    ELSIF (
+        v_funcao_normalizada ~ '(^| )EMPILHADEIRA( |$)'
+        AND v_funcao_normalizada ~ '(^| )OPERADOR( |$)'
+      )
+      OR v_funcao_normalizada ~ '(^| )MANOBRISTA( |$)'
+      OR (
+        v_funcao_normalizada ~ '(^| )MOTORISTA( |$)'
+        AND v_funcao_normalizada ~ '(^| )INSTRUTOR( |$)'
+      ) THEN
+
+      v_decisao := 'nao_participa';
+
+    ELSIF
+      v_funcao_normalizada ~ '(^| )MOTORISTA( |$)'
+      AND v_funcao_normalizada ~
+        '(^| )(TRUCK|TOCO|BITRUCK)( |$)'
+    THEN
+
+      v_decisao := 'classificado';
+      v_categoria_proposta := 6;
+
+    ELSIF
+      v_funcao_normalizada ~ '(^| )TRATORISTA( |$)'
+      OR (
+        v_funcao_normalizada ~ '(^| )OPERADOR( |$)'
+        AND v_funcao_normalizada ~
+          '(^| )(MAQUINA|MAQUINAS|TRATOR|TRATORES)( |$)'
+      )
+    THEN
+
+      v_decisao := 'classificado';
+      v_categoria_proposta := 8;
+
+    ELSIF
+      v_funcao_normalizada ~ '(^| )MOTORISTA( |$)'
+      OR v_cargo_normalizado = 'MOTORISTA'
+      OR v_funcao_normalizada ~ '(^| )OPERADOR( |$)'
+      OR v_cargo_normalizado = 'OPERACIONAL'
+    THEN
+
+      v_decisao := 'pendente';
+
+    ELSE
+
+      v_decisao := 'nao_participa';
+
+    END IF;
+
+
+    IF v_coligada IS NULL OR v_coligada = ''
+       OR v_codigo_filial IS NULL OR v_codigo_filial = ''
+       OR v_matricula IS NULL OR v_matricula = ''
+       OR v_nome IS NULL OR v_nome = ''
+       OR greatest(
+         length(v_coligada),
+         length(v_codigo_filial),
+         length(v_matricula),
+         length(v_nome),
+         length(v_funcao),
+         length(v_secao),
+         length(v_situacao)
+       ) > 200 THEN
+      RAISE EXCEPTION 'Campos RH0034 invalidos'
+        USING ERRCODE = '22023';
+    END IF;
+
+    -- Identifica filial exata, vinculada a coligada ativa.
+    SELECT e.id, f.id
+    INTO STRICT v_empresa, v_filial
+    FROM public.empresas e
+    JOIN public.filiais f ON f.empresa_id = e.id
+    WHERE e.codigo = v_coligada
+      AND f.codigo = v_codigo_filial
+      AND f.ativa IS TRUE;
+
+    IF NOT public.pode_ler_filial(v_filial) THEN
+      RAISE EXCEPTION 'Filial RH0034 nao autorizada'
+        USING ERRCODE = '42501';
+    END IF;
+
+    v_chave := v_empresa::text || ':' || v_matricula;
+
+    IF v_chave = ANY(v_vistos) THEN
+      RAISE EXCEPTION 'Matricula duplicada no lote'
+        USING ERRCODE = '23505';
+    END IF;
+
+    v_vistos := pg_catalog.array_append(v_vistos, v_chave);
+
+    -- SECURITY DEFINER consegue detectar registros ocultos pela RLS.
+    -- Um cadastro existente em outra filial nunca pode ser sobrescrito.
+    SELECT *
+    INTO v_existente
+    FROM public.colaboradores
+    WHERE empresa_id = v_empresa
+      AND matricula = v_matricula
+    FOR UPDATE;
+
+    IF FOUND THEN
+      IF v_existente.filial_id IS NULL
+         OR NOT public.pode_ler_filial(v_existente.filial_id) THEN
+        RAISE EXCEPTION 'Cadastro existente fora do escopo'
+          USING ERRCODE = '42501';
+      END IF;
+
+      -- Preservar classificacao manual e bloquear conflitos.
+      -- Regra alinhada a triagem preliminar RH0034.
+      IF v_existente.categorizacao_status = 'manual'
+         AND (
+           (
+             v_decisao = 'classificado'
+             AND v_existente.categoria_id
+               IS DISTINCT FROM v_categoria_proposta
+           )
+           OR (
+             v_decisao = 'nao_participa'
+             AND v_existente.participa_programa IS TRUE
+           )
+         ) THEN
+        RAISE EXCEPTION 'Classificacao manual requer revisao'
+          USING ERRCODE = '23514';
+      END IF;
+
+      IF v_existente.filial_id IS DISTINCT FROM v_filial
+         OR v_existente.nome IS DISTINCT FROM v_nome
+         OR COALESCE(v_existente.funcao, '') <> v_funcao
+         OR COALESCE(v_existente.secao, '') <> v_secao
+         OR COALESCE(v_existente.situacao_rh, '') <> v_situacao THEN
+
+        UPDATE public.colaboradores
+        SET filial_id = v_filial,
+            nome = v_nome,
+            funcao = v_funcao,
+            secao = v_secao,
+            situacao_rh = v_situacao,
+            atualizado_em = now()
+        WHERE id = v_existente.id;
+
+        INSERT INTO public.auditoria (
+          tabela, registro_id, acao, usuario_id,
+          antes, depois
+        ) VALUES (
+          'colaboradores', v_existente.id::text,
+          'importacao_rh0034_atualizacao', v_usuario,
+          pg_catalog.jsonb_build_object(
+            'filial_id', v_existente.filial_id,
+            'importacao_id', v_importacao
+          ),
+          pg_catalog.jsonb_build_object(
+            'filial_id', v_filial,
+            'importacao_id', v_importacao
+          )
+        );
+
+        v_atualizados := v_atualizados + 1;
+      ELSE
+        v_inalterados := v_inalterados + 1;
+      END IF;
+    ELSE
+      INSERT INTO public.colaboradores (
+        empresa_id, filial_id, matricula, nome,
+        funcao, secao, situacao_rh,
+        participa_programa, categoria_id,
+        categorizacao_status
+      )
+      VALUES (
+        v_empresa, v_filial, v_matricula, v_nome,
+        v_funcao, v_secao, v_situacao,
+        false, NULL, 'pendente'
+      )
+      RETURNING id INTO v_id;
+
+      INSERT INTO public.auditoria (
+        tabela, registro_id, acao, usuario_id, depois
+      ) VALUES (
+        'colaboradores', v_id::text,
+        'importacao_rh0034_inclusao', v_usuario,
+        pg_catalog.jsonb_build_object(
+          'filial_id', v_filial,
+          'importacao_id', v_importacao
+        )
+      );
+
+      v_inseridos := v_inseridos + 1;
+    END IF;
+  END LOOP;
+
+  UPDATE public.importacoes
+  SET estado = 'confirmada',
+      confirmado_em = now(),
+      detalhes_validacao = pg_catalog.jsonb_build_object(
+        'inseridos', v_inseridos,
+        'atualizados', v_atualizados,
+        'inalterados', v_inalterados
+      )
+  WHERE id = v_importacao;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'importacaoId', v_importacao,
+    'inseridos', v_inseridos,
+    'atualizados', v_atualizados,
+    'inalterados', v_inalterados,
+    'gravacaoExecutada', true
+  );
+
+  -- Qualquer erro provoca rollback de toda a chamada SQL.
+END;
+$_$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: confirmacoes; Type: TABLE; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+CREATE TABLE excelencia_rh0034_privado_piloto.confirmacoes (
+    preparacao_id text NOT NULL,
+    usuario_id uuid NOT NULL,
+    filiais uuid[] NOT NULL,
+    arquivo_sha256 text NOT NULL,
+    registros_sha256 text NOT NULL,
+    estado_sha256 text NOT NULL,
+    importacao_id uuid NOT NULL,
+    quantidade integer NOT NULL,
+    inseridos integer NOT NULL,
+    atualizados integer NOT NULL,
+    inalterados integer NOT NULL,
+    confirmado_em timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT confirmacoes_arquivo_sha256_check CHECK ((arquivo_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT confirmacoes_atualizados_check CHECK ((atualizados >= 0)),
+    CONSTRAINT confirmacoes_check CHECK ((((inseridos + atualizados) + inalterados) = quantidade)),
+    CONSTRAINT confirmacoes_estado_sha256_check CHECK ((estado_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT confirmacoes_filiais_check CHECK (((cardinality(filiais) > 0) AND (array_position(filiais, NULL::uuid) IS NULL))),
+    CONSTRAINT confirmacoes_inalterados_check CHECK ((inalterados >= 0)),
+    CONSTRAINT confirmacoes_inseridos_check CHECK ((inseridos >= 0)),
+    CONSTRAINT confirmacoes_preparacao_id_check CHECK ((preparacao_id ~ '^[a-f0-9]{32}$'::text)),
+    CONSTRAINT confirmacoes_quantidade_check CHECK (((quantidade >= 1) AND (quantidade <= 10000))),
+    CONSTRAINT confirmacoes_registros_sha256_check CHECK ((registros_sha256 ~ '^[a-f0-9]{64}$'::text))
+);
+
+
+--
+-- Name: confirmacoes confirmacoes_arquivo_sha256_key; Type: CONSTRAINT; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+ALTER TABLE ONLY excelencia_rh0034_privado_piloto.confirmacoes
+    ADD CONSTRAINT confirmacoes_arquivo_sha256_key UNIQUE (arquivo_sha256);
+
+
+--
+-- Name: confirmacoes confirmacoes_importacao_id_key; Type: CONSTRAINT; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+ALTER TABLE ONLY excelencia_rh0034_privado_piloto.confirmacoes
+    ADD CONSTRAINT confirmacoes_importacao_id_key UNIQUE (importacao_id);
+
+
+--
+-- Name: confirmacoes confirmacoes_pkey; Type: CONSTRAINT; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+ALTER TABLE ONLY excelencia_rh0034_privado_piloto.confirmacoes
+    ADD CONSTRAINT confirmacoes_pkey PRIMARY KEY (preparacao_id);
+
+
+--
+-- Name: confirmacoes confirmacoes_importacao_id_fkey; Type: FK CONSTRAINT; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+ALTER TABLE ONLY excelencia_rh0034_privado_piloto.confirmacoes
+    ADD CONSTRAINT confirmacoes_importacao_id_fkey FOREIGN KEY (importacao_id) REFERENCES public.importacoes(id);
+
+
+--
+-- Name: confirmacoes confirmacoes_usuario_id_fkey; Type: FK CONSTRAINT; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+ALTER TABLE ONLY excelencia_rh0034_privado_piloto.confirmacoes
+    ADD CONSTRAINT confirmacoes_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: confirmacoes; Type: ROW SECURITY; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+ALTER TABLE excelencia_rh0034_privado_piloto.confirmacoes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: SCHEMA excelencia_rh0034_privado_piloto; Type: ACL; Schema: -; Owner: -
+--
+
+GRANT USAGE ON SCHEMA excelencia_rh0034_privado_piloto TO excelencia_rh0034_confirmador_piloto;
+
+
+--
+-- Name: FUNCTION bloquear_estado_cadastral(p_filiais uuid[]); Type: ACL; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+REVOKE ALL ON FUNCTION excelencia_rh0034_privado_piloto.bloquear_estado_cadastral(p_filiais uuid[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION excelencia_rh0034_privado_piloto.bloquear_estado_cadastral(p_filiais uuid[]) TO excelencia_rh0034_confirmador_piloto;
+
+
+--
+-- Name: FUNCTION conciliar_confirmacao(p_preparacao_id text, p_arquivo_sha256 text); Type: ACL; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+REVOKE ALL ON FUNCTION excelencia_rh0034_privado_piloto.conciliar_confirmacao(p_preparacao_id text, p_arquivo_sha256 text) FROM PUBLIC;
+GRANT ALL ON FUNCTION excelencia_rh0034_privado_piloto.conciliar_confirmacao(p_preparacao_id text, p_arquivo_sha256 text) TO excelencia_rh0034_confirmador_piloto;
+
+
+--
+-- Name: FUNCTION confirmar_com_registro(p_preparacao_id text, p_filiais uuid[], p_arquivo_sha256 text, p_registros_sha256 text, p_estado_sha256 text, p_expira_em bigint, p_registros jsonb, p_inseridos integer, p_atualizados integer, p_inalterados integer); Type: ACL; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+REVOKE ALL ON FUNCTION excelencia_rh0034_privado_piloto.confirmar_com_registro(p_preparacao_id text, p_filiais uuid[], p_arquivo_sha256 text, p_registros_sha256 text, p_estado_sha256 text, p_expira_em bigint, p_registros jsonb, p_inseridos integer, p_atualizados integer, p_inalterados integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION excelencia_rh0034_privado_piloto.confirmar_com_registro(p_preparacao_id text, p_filiais uuid[], p_arquivo_sha256 text, p_registros_sha256 text, p_estado_sha256 text, p_expira_em bigint, p_registros jsonb, p_inseridos integer, p_atualizados integer, p_inalterados integer) TO excelencia_rh0034_confirmador_piloto;
+
+
+--
+-- Name: FUNCTION confirmar_importacao_interna(p_registros jsonb, p_arquivo_nome text, p_sha256 text); Type: ACL; Schema: excelencia_rh0034_privado_piloto; Owner: -
+--
+
+REVOKE ALL ON FUNCTION excelencia_rh0034_privado_piloto.confirmar_importacao_interna(p_registros jsonb, p_arquivo_nome text, p_sha256 text) FROM PUBLIC;
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict ZoqWYstZIUaABj5MH3WBqjim7XzgNUMXO6PmQRmWczIsehhn0YVhJ7MduQohjV2

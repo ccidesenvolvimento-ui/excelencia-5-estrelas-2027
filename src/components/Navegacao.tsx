@@ -18,6 +18,9 @@ const itens: ItemMenu[] = [
   { url: "/motorista", titulo: "Portal do motorista", icone: "rh" },
 ];
 const permissoesPiloto: Record<string, string> = {
+  ...(process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_PILOTO_ENABLED === "true"
+    ? { "/rh0034": "RH0034:Visualizar" }
+    : {}),
   "/visao-geral": "Visão geral:Visualizar",
   "/ranking": "Ranking e relatórios:Visualizar",
   "/importacoes": "Importações:Visualizar",

@@ -9,6 +9,17 @@ import {
   verificarUsuarioSupabase,
 } from "@/lib/supabase/sessao-servidor";
 
+import {
+  ambienteAuthPilotoSelecionado,
+  COOKIE_AUTH_PILOTO,
+  obterContextoAuthPilotoServidor,
+} from "@/lib/supabase/contexto-auth-piloto-servidor";
+
+import {
+  ambienteHttpAuthPilotoValido,
+  origemPilotoValida,
+} from "@/lib/supabase/http-auth-piloto-servidor";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -54,7 +65,7 @@ function responder(
   return NextResponse.json(dados, {
     status,
     headers: {
-      "Cache-Control": "no-store",
+      "Cache-Control": "no-store, private",
       "X-Content-Type-Options": "nosniff",
     },
   });
@@ -102,14 +113,41 @@ export async function POST(request: NextRequest) {
     return responder({ erro: "Prévia desabilitada." }, 403);
   }
 
+  const piloto = ambienteAuthPilotoSelecionado();
+
+  if (
+    piloto &&
+    (
+      !ambienteHttpAuthPilotoValido() ||
+      !origemPilotoValida(request) ||
+      process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED !== "true"
+    )
+  ) {
+    return responder({
+      erro: "Prévia RH0034 não autorizada no piloto.",
+    }, 403);
+  }
+
   try {
-    const usuario = await verificarUsuarioSupabase();
+    const contextoPiloto = piloto
+      ? await obterContextoAuthPilotoServidor(
+          request.cookies.get(COOKIE_AUTH_PILOTO)?.value
+        )
+      : null;
+
+    const usuario = piloto
+      ? contextoPiloto
+        ? { id: contextoPiloto.usuarioId }
+        : null
+      : await verificarUsuarioSupabase();
 
     if (!usuario) {
       return responder({ erro: "Autenticação necessária." }, 401);
     }
 
-    const contexto = await obterContextoCorporativo();
+    const contexto = piloto
+      ? contextoPiloto
+      : await obterContextoCorporativo();
 
     if (
       !contexto ||
@@ -120,12 +158,57 @@ export async function POST(request: NextRequest) {
       return responder({ erro: "Acesso não autorizado." }, 403);
     }
 
-    const supabase = await criarClienteAutenticadoServidor();
+    type Cliente = Awaited<
+      ReturnType<typeof criarClienteAutenticadoServidor>
+    >;
+
+    async function consultar<T>(
+      executar: (cliente: Cliente) => Promise<T>
+    ): Promise<T> {
+
+      if (!piloto) {
+        const cliente =
+          await criarClienteAutenticadoServidor();
+
+        return executar(cliente);
+      }
+
+      if (
+        !contexto ||
+        !usuario ||
+        contexto.usuarioId !== usuario.id ||
+        contexto.administrador !== true ||
+        contexto.filiais.length === 0 ||
+        !ambienteHttpAuthPilotoValido() ||
+        !origemPilotoValida(request) ||
+        process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED !== "true"
+      ) {
+        throw new Error("Contexto RH0034 inválido.");
+      }
+
+      const { executarLeituraPiloto } = require(
+        "../../../../../scripts/importacoes/transacao-leitura-piloto.cjs"
+      ) as {
+        executarLeituraPiloto: (
+          entrada: {
+            usuarioId: string;
+            executar: (cliente: Cliente) => Promise<T>;
+          }
+        ) => Promise<T>;
+      };
+
+      return executarLeituraPiloto({
+        usuarioId: usuario.id,
+        executar,
+      });
+    }
 
     const { data: autorizado, error: erroPermissao } =
-      await supabase.rpc("pode_importar_tipo", {
-        p_tipo: "rh0034",
-      });
+      await consultar(async cliente =>
+        await cliente.rpc("pode_importar_tipo", {
+          p_tipo: "rh0034",
+        })
+      );
 
     if (erroPermissao || autorizado !== true) {
       return responder({ erro: "Importação não autorizada." }, 403);
@@ -236,11 +319,57 @@ export async function POST(request: NextRequest) {
     let comparacao;
 
     try {
-      const catalogos =
-        await carregarCatalogosCorporativosRh0034(
-          supabase,
-          contexto.filiais
+      let filiaisAutorizadas = contexto.filiais;
+
+      if (piloto) {
+        const atual = await obterContextoAuthPilotoServidor(
+          request.cookies.get(COOKIE_AUTH_PILOTO)?.value
         );
+
+        if (
+          !atual ||
+          atual.usuarioId !== usuario.id ||
+          atual.administrador !== true ||
+          atual.filiais.length === 0
+        ) {
+          return responder({
+            erro: "Autorização RH0034 não está mais disponível.",
+          }, 403);
+        }
+
+        const antes = [...contexto.filiais].sort();
+        const depois = [...atual.filiais].sort();
+
+        if (JSON.stringify(antes) !== JSON.stringify(depois)) {
+          return responder({
+            erro: "Escopo alterado. Refaça a prévia.",
+          }, 403);
+        }
+
+        filiaisAutorizadas = atual.filiais;
+      }
+
+      const catalogos = await consultar(async cliente => {
+
+        if (piloto) {
+          const permissao = await cliente.rpc(
+            "pode_importar_tipo",
+            { p_tipo: "rh0034" }
+          );
+
+          if (
+            permissao.error ||
+            permissao.data !== true
+          ) {
+            throw new Error("Autorização RH0034 recusada.");
+          }
+        }
+
+        return carregarCatalogosCorporativosRh0034(
+          cliente,
+          filiaisAutorizadas
+        );
+      });
 
       if (
         catalogos.paginasCompletas !== true ||

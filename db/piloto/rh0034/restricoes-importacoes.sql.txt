@@ -1,0 +1,2 @@
+ALTER TABLE public.importacoes ADD CONSTRAINT importacoes_rh0034_confirmada_sha256_obrigatorio CHECK (((tipo <> 'rh0034'::text) OR (estado <> 'confirmada'::text) OR (sha256 IS NOT NULL)));
+CREATE UNIQUE INDEX importacoes_rh0034_confirmada_sha256_uidx ON public.importacoes USING btree (sha256) WHERE ((tipo = 'rh0034'::text) AND (estado = 'confirmada'::text));

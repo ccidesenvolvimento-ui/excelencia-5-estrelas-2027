@@ -45,6 +45,9 @@ export function FormularioLoginSupabase() {
   const [verificando, setVerificando] = useState(piloto);
 
   const destinos = [
+    ...(process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_PILOTO_ENABLED === "true"
+      ? [["RH0034:Visualizar", "/rh0034", "Acessar colaboradores"]]
+      : []),
     ["Importações:Visualizar", "/importacoes", "Acessar importações"],
     ["Visão geral:Visualizar", "/visao-geral", "Acessar visão geral"],
     ["Ranking e relatórios:Visualizar", "/ranking", "Acessar ranking"],

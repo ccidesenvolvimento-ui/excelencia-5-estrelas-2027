@@ -43,7 +43,7 @@ const TABELAS = Object.freeze({
 
 const TIPOS = new Set([
   "produtividade", "dirigibilidade",
-  "jornada", "treinamentos",
+  "jornada", "treinamentos", "rh0034",
 ]);
 
 function criarClienteLeituraPiloto(cliente) {

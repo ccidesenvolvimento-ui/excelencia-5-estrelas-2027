@@ -21,6 +21,8 @@ export default function Rh0034Operacional() {
   const [busca, setBusca] = useState("");
   const [filial, setFilial] = useState("");
   const [pagina, setPagina] = useState(1);
+  const [revisao, setRevisao] = useState(0);
+
   const [total, setTotal] = useState<number | null>(null);
   const [totalPaginas, setTotalPaginas] = useState<number | null>(null);
 
@@ -135,7 +137,7 @@ export default function Rh0034Operacional() {
     void consultar();
 
     return () => controlador.abort();
-  }, [pagina]);
+  }, [pagina, revisao]);
 
   const filiais = useMemo(
     () => [...new Set(dados.map(p => p.filial_id))].sort(),
@@ -293,7 +295,14 @@ export default function Rh0034Operacional() {
           </>
         )}
       </section>
-      <PreviaRh0034 />
+      <PreviaRh0034
+        aoConfirmar={() => {
+          setPagina(1);
+          setBusca("");
+          setFilial("");
+          setRevisao(valor => valor + 1);
+        }}
+      />
     </main>
   );
 }

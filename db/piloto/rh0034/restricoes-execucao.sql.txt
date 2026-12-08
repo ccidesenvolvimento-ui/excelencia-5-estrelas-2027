@@ -1,0 +1,292 @@
+
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+
+DO $$
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto' THEN
+    RAISE EXCEPTION 'Banco incorreto';
+  END IF;
+
+  IF (
+    SELECT count(*)
+    FROM excelencia_rh0034_privado_piloto.confirmacoes
+  ) <> 1 THEN
+
+    RAISE EXCEPTION 'Estado inicial inesperado';
+
+  END IF;
+
+  IF NOT EXISTS (
+
+    SELECT 1
+    FROM excelencia_rh0034_privado_piloto.confirmacoes c
+    JOIN public.importacoes i
+      ON i.id = c.importacao_id
+
+    WHERE c.preparacao_id =
+      '91b0c1a998cd7f1105cf1c140c6cd31b'
+
+      AND i.id =
+        '7555f586-0805-4b18-8f35-b884ebfb63fd'
+
+      AND i.estado = 'confirmada'
+
+  ) THEN
+
+    RAISE EXCEPTION 'Confirmacao homologada ausente';
+
+  END IF;
+
+END;
+$$;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto.confirmar_importacao_interna(
+    jsonb,text,text
+  )
+FROM PUBLIC, anon, authenticated,
+  excelencia_rh0034_login_piloto,
+  excelencia_rh0034_confirmador_piloto;
+
+DO $$
+DECLARE
+  papel record;
+BEGIN
+
+  FOR papel IN
+
+    SELECT rolname
+    FROM pg_roles
+    WHERE rolname LIKE 'excelencia%'
+       OR rolname IN ('anon','authenticated')
+
+  LOOP
+
+    IF has_function_privilege(
+
+      papel.rolname,
+
+      'excelencia_rh0034_privado_piloto.confirmar_importacao_interna(jsonb,text,text)',
+
+      'EXECUTE'
+
+    ) THEN
+
+      RAISE EXCEPTION
+        'Execucao interna indevida: %',
+        papel.rolname;
+
+    END IF;
+
+    IF has_function_privilege(
+
+      papel.rolname,
+
+      'public.confirmar_importacao_rh0034(jsonb,text,text)',
+
+      'EXECUTE'
+
+    ) THEN
+
+      RAISE EXCEPTION
+        'Execucao publica indevida: %',
+        papel.rolname;
+
+    END IF;
+
+  END LOOP;
+
+  RAISE NOTICE
+    'APROVADO [1]: caminhos alternativos bloqueados';
+
+  IF NOT has_function_privilege(
+
+    'excelencia_rh0034_confirmador_piloto',
+
+    'excelencia_rh0034_privado_piloto.confirmar_com_registro(text,uuid[],text,text,text,bigint,jsonb,integer,integer,integer)',
+
+    'EXECUTE'
+
+  ) THEN
+
+    RAISE EXCEPTION 'Confirmacao controlada indisponivel';
+
+  END IF;
+
+  RAISE NOTICE
+    'APROVADO [2]: confirmacao com registro preservada';
+
+END;
+$$;
+
+SAVEPOINT testes;
+
+SET LOCAL ROLE excelencia_rh0034_confirmador_piloto;
+
+DO $$
+DECLARE
+
+  r jsonb;
+
+  lote jsonb := jsonb_build_array(
+
+    jsonb_build_object(
+
+      'coligada','CI1350',
+
+      'filial','CI50',
+
+      'chapa','RH143141TESTE',
+
+      'nome','Motorista ficticio RH143141',
+
+      'funcao','Motorista de Truck',
+
+      'cargo','MOTORISTA',
+
+      'secao','OPERACAO TESTE',
+
+      'situacao','ATIVO'
+
+    )
+
+  );
+
+BEGIN
+
+  PERFORM set_config(
+
+    'request.jwt.claim.sub',
+
+    '85000000-0000-4000-8000-000000000003',
+
+    true
+
+  );
+
+  BEGIN
+
+    PERFORM
+      excelencia_rh0034_privado_piloto
+        .confirmar_importacao_interna(
+
+          lote,
+
+          'teste.xlsx',
+
+          repeat('a',64)
+
+        );
+
+    RAISE EXCEPTION 'Caminho interno ainda acessivel';
+
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+
+      RAISE NOTICE
+        'APROVADO [3]: chamada interna direta recusada';
+
+  END;
+
+  r :=
+    excelencia_rh0034_privado_piloto
+      .conciliar_confirmacao(
+
+        '91b0c1a998cd7f1105cf1c140c6cd31b',
+
+        '855c9b0fe8b56e039c701376720cf778642ee942f3a32baae2dce0da74bb44a7'
+
+      );
+
+  IF r->>'estado'
+       IS DISTINCT FROM 'confirmada'
+     OR r->>'importacaoId'
+       IS DISTINCT FROM
+         '7555f586-0805-4b18-8f35-b884ebfb63fd'
+     OR (r->>'confirmacaoComprovada')::boolean
+       IS DISTINCT FROM true THEN
+
+    RAISE EXCEPTION 'Conciliacao anterior comprometida';
+
+  END IF;
+
+  RAISE NOTICE
+    'APROVADO [4]: conciliacao persistida preservada';
+
+  r :=
+    excelencia_rh0034_privado_piloto
+      .confirmar_com_registro(
+
+        repeat('a',32),
+
+        ARRAY[
+          '85000000-0000-4000-8000-000000000011'::uuid
+        ],
+
+        repeat('a',64),
+
+        repeat('b',64),
+
+        repeat('c',64),
+
+        floor(extract(
+          epoch FROM clock_timestamp()
+        ) * 1000)::bigint + 240000,
+
+        lote,
+
+        1,0,0
+
+      );
+
+  IF (r->>'inseridos')::integer
+       IS DISTINCT FROM 1
+     OR (r->>'registroConciliacaoCriado')::boolean
+       IS DISTINCT FROM true THEN
+
+    RAISE EXCEPTION 'Confirmacao controlada inconsistente';
+
+  END IF;
+
+  RAISE NOTICE
+    'APROVADO [5]: caminho exclusivo funciona';
+
+END;
+$$;
+
+RESET ROLE;
+
+ROLLBACK TO SAVEPOINT testes;
+RELEASE SAVEPOINT testes;
+
+DO $$
+BEGIN
+
+  IF (
+    SELECT count(*)
+    FROM excelencia_rh0034_privado_piloto.confirmacoes
+  ) <> 1
+
+  OR EXISTS (
+
+    SELECT 1
+    FROM public.colaboradores
+    WHERE matricula = 'RH143141TESTE'
+
+  ) THEN
+
+    RAISE EXCEPTION 'Rollback incompleto';
+
+  END IF;
+
+  RAISE NOTICE
+    'APROVADO [6]: dados de teste revertidos';
+
+END;
+$$;
+
+COMMIT;

@@ -10,6 +10,14 @@ import {
   verificarUsuarioSupabase,
 } from "@/lib/supabase/sessao-servidor";
 
+import {
+  ambienteAuthPilotoSelecionado,
+} from "@/lib/supabase/contexto-auth-piloto-servidor";
+
+import {
+  executarRh0034HttpPiloto,
+} from "@/server/rh0034-http-piloto";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -77,6 +85,16 @@ async function receberArquivo(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+
+  // No piloto nunca utilizar o RPC legado.
+  if (ambienteAuthPilotoSelecionado()) {
+    return executarRh0034HttpPiloto(
+      request,
+      "confirmar"
+    );
+  }
+
+
   // Habilitacao independente, nunca ativada pelo simples deploy.
   if (
     process.env.EXCELENCIA_AUTH_GUARD_ENABLED !== "true" ||

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import ConfirmacaoRh0034 from "./ConfirmacaoRh0034";
 import { BlocoTitulo } from "@/components/Elementos";
 
 const LIMITE_BYTES = 15 * 1024 * 1024;
@@ -46,46 +47,45 @@ type Resultado = {
   comparacao: Comparacao;
 };
 
-export default function PreviaRh0034() {
+export default function PreviaRh0034({
+  aoConfirmar,
+}: {
+  aoConfirmar: () => void;
+}) {
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [resultado, setResultado] = useState<Resultado | null>(null);
-  const [confirmando, setConfirmando] = useState(false);
-  const [aceitou, setAceitou] = useState(false);
-  const [concluido, setConcluido] = useState<{
-    importacaoId: string;
-    inseridos: number;
-    atualizados: number;
-    inalterados: number;
-  } | null>(null);
+  const [ocupadoConfirmacao, setOcupadoConfirmacao] =
+    useState(false);
 
-  // Exibicao opt-in. O backend possui bloqueio independente.
+  const travaAnalise = useRef(false);
+
   const confirmacaoDisponivel =
-    process.env.NEXT_PUBLIC_RH0034_CONFIRMACAO_ENABLED === "true";
+    process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_CONFIRMACAO_SEGURA_ENABLED === "true";
 
-  const podeSolicitarConfirmacao =
-    confirmacaoDisponivel &&
+  const previaValida =
     !!arquivo &&
     !!resultado &&
     resultado.linhasValidas > 0 &&
     resultado.linhasComErro === 0 &&
     resultado.erros.length === 0 &&
+    resultado.colaboradoresComDivergencia === 0 &&
     resultado.comparacao.bloqueados === 0 &&
-    resultado.comparacao.conflitosManuais === 0 &&
-    !carregando &&
-    !confirmando &&
-    !concluido;
+    resultado.comparacao.conflitosManuais === 0;
 
   async function analisar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
 
-    if (!arquivo || carregando) return;
+    if (
+      !arquivo ||
+      carregando ||
+      ocupadoConfirmacao ||
+      travaAnalise.current
+    ) return;
 
     setErro("");
     setResultado(null);
-    setAceitou(false);
-    setConcluido(null);
 
     if (
       !arquivo.name.toLowerCase().endsWith(".xlsx") ||
@@ -96,6 +96,7 @@ export default function PreviaRh0034() {
       return;
     }
 
+    travaAnalise.current = true;
     setCarregando(true);
 
     try {
@@ -254,86 +255,8 @@ export default function PreviaRh0034() {
           : "Falha ao analisar a RH0034."
       );
     } finally {
+      travaAnalise.current = false;
       setCarregando(false);
-    }
-  }
-
-  async function confirmar() {
-    if (!podeSolicitarConfirmacao || !aceitou || !arquivo) return;
-
-    // Evita confirmar arquivo trocado entre a previa e o envio.
-    const arquivoEnviado = arquivo;
-    setConfirmando(true);
-    setErro("");
-    setConcluido(null);
-
-    try {
-      const resposta = await fetch("/api/rh0034/confirmar", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          "Content-Type": TIPO_XLSX,
-        },
-        body: arquivoEnviado,
-      });
-
-      if (!resposta.ok) {
-        if (resposta.status === 401) {
-          throw new Error("Sua sessão expirou. Faça login novamente.");
-        }
-        if (resposta.status === 403) {
-          throw new Error(
-            "Confirmação desabilitada ou usuário não autorizado."
-          );
-        }
-        if (resposta.status === 409) {
-          throw new Error(
-            "Confirmação recusada. Refaça a prévia e revise os conflitos."
-          );
-        }
-        throw new Error("Não foi possível confirmar a importação.");
-      }
-
-      const dados: unknown = await resposta.json();
-
-      if (!dados || typeof dados !== "object") {
-        throw new Error("Resposta de confirmação inválida.");
-      }
-
-      const confirmado = dados as Record<string, unknown>;
-
-      if (
-        confirmado.gravacaoExecutada !== true ||
-        typeof confirmado.importacaoId !== "string" ||
-        !Number.isSafeInteger(confirmado.inseridos) ||
-        !Number.isSafeInteger(confirmado.atualizados) ||
-        !Number.isSafeInteger(confirmado.inalterados) ||
-        Number(confirmado.inseridos) < 0 ||
-        Number(confirmado.atualizados) < 0 ||
-        Number(confirmado.inalterados) < 0
-      ) {
-        throw new Error("Retorno da importação inconsistente.");
-      }
-
-      setConcluido({
-        importacaoId: confirmado.importacaoId,
-        inseridos: Number(confirmado.inseridos),
-        atualizados: Number(confirmado.atualizados),
-        inalterados: Number(confirmado.inalterados),
-      });
-      setAceitou(false);
-      setResultado(null);
-    } catch (falha) {
-      setErro(
-        falha instanceof Error
-          ? falha.message
-          : "Falha na confirmação."
-      );
-      setAceitou(false);
-      setResultado(null);
-    } finally {
-      setConfirmando(false);
     }
   }
 
@@ -354,38 +277,25 @@ export default function PreviaRh0034() {
             id="rh0034-arquivo"
             type="file"
             accept=".xlsx"
-            disabled={carregando || confirmando}
+            disabled={carregando || ocupadoConfirmacao}
             onChange={evento => {
               setArquivo(evento.target.files?.[0] ?? null);
               setResultado(null);
               setErro("");
-              setAceitou(false);
-              setConcluido(null);
-            }}
+                                }}
           />
         </div>
 
         <button
           className="botao botao-secundario"
           type="submit"
-          disabled={!arquivo || carregando || confirmando}
+          disabled={!arquivo || carregando || ocupadoConfirmacao}
         >
           {carregando ? "Analisando..." : "Analisar planilha"}
         </button>
       </form>
 
       {erro && <p role="alert">{erro}</p>}
-
-      {concluido && (
-        <div role="status">
-          <h3>Importação confirmada</h3>
-          <p><strong>Incluídos:</strong> {concluido.inseridos}</p>
-          <p><strong>Atualizados:</strong> {concluido.atualizados}</p>
-          <p><strong>Sem alterações:</strong> {concluido.inalterados}</p>
-          <p><strong>Identificador:</strong> {concluido.importacaoId}</p>
-          <p>Os novos colaboradores aguardam classificação autorizada.</p>
-        </div>
-      )}
 
       {resultado && (
         <div role="status">
@@ -514,53 +424,23 @@ export default function PreviaRh0034() {
             </p>
           )}
 
-          {confirmacaoDisponivel && (
-            <div>
-              <h3>Confirmar importação</h3>
-
-              {resultado.linhasComErro > 0 ||
-              resultado.comparacao.bloqueados > 0 ? (
-                <p role="status">
-                  A confirmação está bloqueada enquanto houver erros
-                  ou conflitos. Corrija e analise novamente.
-                </p>
-              ) : (
-                <>
-                  <p>
-                    Revise os números acima. As inclusões potenciais
-                    ainda passarão pela verificação definitiva
-                    de duplicidade e filial no banco de dados.
-                  </p>
-
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={aceitou}
-                      disabled={!podeSolicitarConfirmacao}
-                      onChange={evento =>
-                        setAceitou(evento.target.checked)
-                      }
-                    />{" "}
-                    Revisei a prévia e autorizo a confirmação deste lote.
-                  </label>
-
-                  <div className="controles">
-                    <button
-                      className="botao"
-                      type="button"
-                      disabled={!podeSolicitarConfirmacao || !aceitou}
-                      onClick={() => void confirmar()}
-                    >
-                      {confirmando
-                        ? "Confirmando..."
-                        : "Confirmar importação"}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
         </div>
+      )}
+      {confirmacaoDisponivel && (
+        <ConfirmacaoRh0034
+          arquivo={arquivo}
+          previaValida={previaValida}
+          quantidade={resultado?.linhasValidas ?? 0}
+          inclusoes={resultado?.comparacao.inclusoesPotenciais ?? 0}
+          atualizacoes={resultado?.comparacao.atualizacoes ?? 0}
+          inalterados={resultado?.comparacao.semAlteracoes ?? 0}
+          analisando={carregando}
+          aoAlterarOcupacao={setOcupadoConfirmacao}
+          aoConfirmar={() => {
+            setResultado(null);
+            aoConfirmar();
+          }}
+        />
       )}
     </section>
   );

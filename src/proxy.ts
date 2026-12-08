@@ -195,10 +195,37 @@ async function proxyPiloto(request: NextRequest) {
     caminho === "/api/ranking-efetivo" &&
     metodo === "GET";
 
+  const rotaPreviaRh0034Permitida =
+    process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
+    caminho === "/api/rh0034/previa" &&
+    metodo === "POST";
+
+  const rotaOperacionalRh0034Permitida =
+    process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
+    process.env.EXCELENCIA_RH0034_OPERACIONAL_HTTP_ENABLED === "true" &&
+    metodo === "POST" &&
+    (
+      caminho === "/api/rh0034/preparar" ||
+      caminho === "/api/rh0034/conciliar" ||
+      (
+        caminho === "/api/rh0034/confirmar" &&
+        process.env.EXCELENCIA_RH0034_GRAVACAO_HTTP_PILOTO_ENABLED === "true" &&
+        process.env.EXCELENCIA_RH0034_PERSISTENCIA_LAB === "true"
+      )
+    );
+
+  const rotaColaboradoresRh0034Permitida =
+    process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
+    caminho === "/api/corporativo/colaboradores" &&
+    metodo === "GET";
+
   if (
+    rotaOperacionalRh0034Permitida ||
+    rotaColaboradoresRh0034Permitida ||
     rotaNotasPermitida ||
     rotaConfirmacaoPermitida ||
-    rotaRankingPermitida
+    rotaRankingPermitida ||
+    rotaPreviaRh0034Permitida
   ) {
     return NextResponse.next({ request });
   }
@@ -286,6 +313,10 @@ async function proxyPiloto(request: NextRequest) {
     // Uma flag ausente nunca deve habilitar dados demo.
 
     const paginasOperacionais: Record<string, boolean> = {
+      "/rh0034":
+        process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
+        contexto.administrador === true,
+
       "/ranking":
         process.env.EXCELENCIA_RANKING_PREVIA_ENABLED === "true" &&
         process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED === "true" &&
