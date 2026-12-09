@@ -29,23 +29,134 @@ assert.match(
 
 assert.match(
   codigo,
-  /if \(!confirmacaoCiHabilitada\(\)\) \{[\s\S]*?gravacaoExecutada: false,[\s\S]*?\}, 403\);/
+  /if \(!confirmacaoHabilitada\) \{[\s\S]*?gravacaoExecutada: false,[\s\S]*?\}, 403\);/
 );
 
-assert(
-  codigo.indexOf(
-    "if (!confirmacaoCiHabilitada())"
-  ) < codigo.indexOf(
-    "request.nextUrl.searchParams"
-  )
+// Validar os requisitos dos dois ambientes.
+assert.match(
+  codigo,
+  /const piloto = ambienteAuthPilotoSelecionado\(\);/
 );
 
-assert(
-  codigo.indexOf(
-    "if (!confirmacaoCiHabilitada())"
-  ) < codigo.indexOf(
-    "await verificarUsuarioSupabase()"
-  )
+assert.match(
+  codigo,
+  /const confirmacaoHabilitada = piloto\s*\?\s*\(\s*requisicaoNotasPilotoAutorizada\(request\)\s*&&\s*process\.env\.EXCELENCIA_NOTAS_HTTP_CONFIRMACAO_PILOTO_ENABLED === "true"\s*&&\s*importacaoPilotoConfigurada\("confirmacao"\)\s*\)\s*:\s*confirmacaoCiHabilitada\(\);/
+);
+
+// Nao aceitar indexOf igual a -1.
+const inicioPost = codigo.indexOf(
+  "export async function POST("
+);
+
+assert(inicioPost >= 0);
+
+const corpoPost = codigo.slice(inicioPost);
+
+const posicaoBloqueio = corpoPost.indexOf(
+  "if (!confirmacaoHabilitada)"
+);
+
+assert(posicaoBloqueio >= 0);
+
+for (const marcador of [
+  "request.nextUrl.searchParams",
+  "await identidadeImportacaoNotas(request)",
+  "await obterContextoCorporativo()",
+  "await lerLimitado(request)",
+  "await orquestrarPreparacaoConfirmacaoNotas("
+]) {
+
+  const posicao = corpoPost.indexOf(marcador);
+
+  assert(
+    posicao >= 0,
+    `Marcador ausente: ${marcador}`
+  );
+
+  assert(
+    posicaoBloqueio < posicao,
+    `Processamento anterior ao bloqueio: ${marcador}`
+  );
+
+}
+
+// Executar isoladamente a expressao real da rota.
+// As dependencias sao simuladas, sem rede ou banco.
+
+const expressao = corpoPost.match(
+  /const confirmacaoHabilitada = ([\s\S]*?);/
+);
+
+assert(expressao);
+
+let totalCenarios = 0;
+
+for (const piloto of [false, true]) {
+  for (const autorizado of [false, true]) {
+    for (const flag of [undefined, "", "false", "true"]) {
+      for (const configurado of [false, true]) {
+        for (const ci of [false, true]) {
+
+          let chamadasCi = 0;
+          let chamadasPiloto = 0;
+
+          const resultado = vm.runInNewContext(
+            `(${expressao[1]})`,
+            {
+              piloto,
+              request: {},
+              process: {
+                env: {
+                  EXCELENCIA_NOTAS_HTTP_CONFIRMACAO_PILOTO_ENABLED:
+                    flag
+                }
+              },
+              requisicaoNotasPilotoAutorizada: () => {
+                chamadasPiloto++;
+                return autorizado;
+              },
+              importacaoPilotoConfigurada: finalidade => {
+                assert.equal(finalidade, "confirmacao");
+                return configurado;
+              },
+              confirmacaoCiHabilitada: () => {
+                chamadasCi++;
+                return ci;
+              }
+            },
+            { timeout: 1000 }
+          );
+
+          const esperado = piloto
+            ? autorizado && flag === "true" && configurado
+            : ci;
+
+          assert.equal(resultado, esperado);
+
+          assert.equal(chamadasCi, piloto ? 0 : 1);
+
+          assert.equal(chamadasPiloto, piloto ? 1 : 0);
+
+          totalCenarios++;
+
+        }
+      }
+    }
+  }
+}
+
+assert.equal(totalCenarios, 64);
+
+console.log(
+  "APROVADO: 64 combinacoes de ambiente e autorizacao."
+);
+
+console.log(
+  "APROVADO: piloto bloqueado sem qualquer requisito."
+);
+
+console.log(
+  "APROVADO: piloto nao utiliza autorizacao alternativa CI."
 );
 
 assert.match(codigo, /podeConfirmar: false/);
