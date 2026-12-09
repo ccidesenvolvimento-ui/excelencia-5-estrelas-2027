@@ -74,11 +74,44 @@ BEGIN
     RAISE EXCEPTION 'Executor ja existente';
   END IF;
 
+  -- Permissoes previamente provisionadas sao permitidas
+  -- somente para administradores ativos com acesso autorizado.
+
+  LOCK TABLE
+    public.perfis,
+    public.permissoes_usuario,
+    public.filiais_usuario,
+    public.filiais
+  IN SHARE MODE;
+
   IF EXISTS (
-    SELECT 1 FROM public.permissoes_usuario
-    WHERE permissao = 'RH0034:Editar'
+    SELECT 1
+    FROM public.permissoes_usuario pu
+    WHERE pu.permissao = 'RH0034:Editar'
+      AND (
+        NOT EXISTS (
+          SELECT 1
+          FROM public.perfis p
+          WHERE p.usuario_id = pu.usuario_id
+            AND p.ativo IS TRUE
+            AND p.administrador IS TRUE
+        )
+        OR NOT EXISTS (
+          SELECT 1
+          FROM public.permissoes_usuario pv
+          WHERE pv.usuario_id = pu.usuario_id
+            AND pv.permissao = 'RH0034:Visualizar'
+        )
+        OR NOT EXISTS (
+          SELECT 1
+          FROM public.filiais_usuario fu
+          JOIN public.filiais f ON f.id = fu.filial_id
+          WHERE fu.usuario_id = pu.usuario_id
+            AND f.ativa IS TRUE
+        )
+      )
   ) THEN
-    RAISE EXCEPTION 'Permissao residual';
+    RAISE EXCEPTION 'Permissao de edicao sem autorizacao valida';
   END IF;
 
 END;
