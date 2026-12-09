@@ -22,7 +22,7 @@ function laboratorio({
   contexto = {
     usuarioId: "usuario-A",
     filiais: ["filial-A"],
-    permissoes: ["Visão geral:Visualizar"]
+    permissoes: ["RH0034:Visualizar"]
   },
   dados = [
     { id: "colaborador-A", filial_id: "filial-A" }
@@ -47,9 +47,14 @@ function laboratorio({
         },
         order(campo) {
           chamadas.push(["order", campo]);
+          return consulta;
+        },
+        range(inicio, fim) {
+          chamadas.push(["range", inicio, fim]);
           return Promise.resolve({
             data: dados,
-            error: erroBanco
+            error: erroBanco,
+            count: dados.length
           });
         }
       };
@@ -68,6 +73,22 @@ function laboratorio({
             headers: opcoes.headers
           };
         }
+      }
+    },
+
+    "@/lib/supabase/contexto-auth-piloto-servidor": {
+      ambienteAuthPilotoSelecionado() {
+        return false;
+      },
+      COOKIE_AUTH_PILOTO: "__Host-excelencia-piloto-access",
+      async obterContextoAuthPilotoServidor() {
+        throw new Error("Piloto inesperado.");
+      }
+    },
+
+    "@/lib/supabase/http-auth-piloto-servidor": {
+      ambienteHttpAuthPilotoValido() {
+        return false;
       }
     },
 
@@ -116,7 +137,9 @@ function laboratorio({
   });
 
   return {
-    GET: modulo.exports.GET,
+    GET: () => modulo.exports.GET({
+      nextUrl: new URL("https://excelencia.example.invalid/api/corporativo/colaboradores")
+    }),
     chamadas
   };
 }
@@ -160,7 +183,7 @@ test("identidade diferente do contexto retorna 403", async () => {
     contexto: {
       usuarioId: "outro-usuario",
       filiais: ["filial-A"],
-      permissoes: ["Visão geral:Visualizar"]
+      permissoes: ["RH0034:Visualizar"]
     }
   });
   const resposta = await lab.GET();
@@ -236,6 +259,337 @@ test("respostas possuem Cache-Control no-store", async () => {
 
   assert.equal(
     resposta.headers["Cache-Control"],
-    "no-store"
+    "private, no-store"
+  );
+});
+
+function laboratorioPiloto({
+  guard = true,
+  habilitado = true,
+  ambienteValido = true,
+  pagina = "1",
+  origem = null,
+  site = null,
+  cookie = "token-ficticio",
+  contexto = {
+    usuarioId: "usuario-piloto",
+    administrador: true,
+    filiais: ["filial-A"],
+    permissoes: ["RH0034:Visualizar"]
+  },
+  dados = [{
+    id: "colaborador-A",
+    nome: "Colaborador ficticio",
+    matricula: "MAT-001",
+    filial_id: "filial-A",
+    funcao: null,
+    situacao_rh: null,
+    categoria_id: null,
+    categorizacao_status: "pendente",
+    participa_programa: false
+  }],
+  total = dados.length,
+  erroBanco = null,
+  excecao = false,
+} = {}) {
+
+  const chamadas = [];
+  const modulo = { exports: {} };
+
+  const consulta = {
+    select(campos, opcoes) {
+      chamadas.push(["select", campos, opcoes.count]);
+      return consulta;
+    },
+    in(campo, valores) {
+      chamadas.push(["in", campo, [...valores]]);
+      return consulta;
+    },
+    order(campo) {
+      chamadas.push(["order", campo]);
+      return consulta;
+    },
+    async range(inicio, fim) {
+      chamadas.push(["range", inicio, fim]);
+
+      if (excecao) {
+        throw new Error("Falha ficticia.");
+      }
+
+      return {
+        data: dados,
+        count: total,
+        error: erroBanco
+      };
+    }
+  };
+
+  const dependencias = {
+    "next/server": {
+      NextResponse: {
+        json(body, opcoes) {
+          return {
+            status: opcoes.status,
+            body,
+            headers: opcoes.headers
+          };
+        }
+      }
+    },
+
+    "@/lib/supabase/contexto-auth-piloto-servidor": {
+      ambienteAuthPilotoSelecionado: () => true,
+      COOKIE_AUTH_PILOTO: "__Host-excelencia-piloto-access",
+      async obterContextoAuthPilotoServidor(token) {
+        chamadas.push(["contexto", token]);
+
+        return token === "token-ficticio"
+          ? contexto
+          : null;
+      }
+    },
+
+    "@/lib/supabase/http-auth-piloto-servidor": {
+      ambienteHttpAuthPilotoValido: () => ambienteValido
+    },
+
+    "@/lib/supabase/autorizacao-servidor": {
+      obterContextoCorporativo() {
+        throw new Error("Fallback corporativo proibido.");
+      },
+      possuiPermissaoCorporativa() {
+        throw new Error("Fallback corporativo proibido.");
+      }
+    },
+
+    "@/lib/supabase/sessao-servidor": {
+      verificarUsuarioSupabase() {
+        throw new Error("Fallback de sessao proibido.");
+      },
+      criarClienteAutenticadoServidor() {
+        throw new Error("Fallback de cliente proibido.");
+      }
+    },
+
+    "../../scripts/importacoes/transacao-leitura-piloto.cjs": {
+      async executarLeituraPiloto({ usuarioId, executar }) {
+        chamadas.push(["transacao", usuarioId]);
+
+        return executar({
+          from(tabela) {
+            chamadas.push(["from", tabela]);
+            return consulta;
+          }
+        });
+      }
+    }
+  };
+
+  vm.runInNewContext(compilado.outputText, {
+    module: modulo,
+    exports: modulo.exports,
+    process: {
+      env: {
+        EXCELENCIA_AUTH_GUARD_ENABLED:
+          guard ? "true" : "false",
+        EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED:
+          habilitado ? "true" : "false",
+        EXCELENCIA_PILOTO_APP_ORIGIN:
+          "https://excelencia.example.invalid"
+      }
+    },
+    require(nome) {
+      if (!Object.hasOwn(dependencias, nome)) {
+        throw new Error("Dependencia inesperada: " + nome);
+      }
+      return dependencias[nome];
+    }
+  });
+
+  const url = new URL(
+    "https://excelencia.example.invalid/api/corporativo/colaboradores"
+  );
+
+  url.searchParams.set("pagina", pagina);
+
+  return {
+    chamadas,
+    GET: () => modulo.exports.GET({
+      nextUrl: url,
+      headers: {
+        get(nome) {
+          if (nome === "origin") return origem;
+          if (nome === "sec-fetch-site") return site;
+          return null;
+        }
+      },
+      cookies: {
+        get(nome) {
+          if (
+            nome === "__Host-excelencia-piloto-access" &&
+            cookie !== null
+          ) {
+            return { value: cookie };
+          }
+          return undefined;
+        }
+      }
+    })
+  };
+}
+
+const contextoPiloto = {
+  usuarioId: "usuario-piloto",
+  administrador: true,
+  filiais: ["filial-A"],
+  permissoes: ["RH0034:Visualizar"]
+};
+
+for (const [nome, opcoes, esperado] of [
+  ["guard desligado", { guard: false }, 403],
+  ["ambiente invalido", { ambienteValido: false }, 403],
+  ["RH0034 desabilitado", { habilitado: false }, 403],
+  ["origem externa", {
+    origem: "https://externo.invalid"
+  }, 403],
+  ["site externo", { site: "cross-site" }, 403],
+  ["cookie ausente", { cookie: null }, 401],
+  ["cookie invalido", { cookie: "invalido" }, 401],
+  ["contexto ausente", { contexto: null }, 401],
+  ["sem administrador", {
+    contexto: { ...contextoPiloto, administrador: false }
+  }, 403],
+  ["sem permissao", {
+    contexto: { ...contextoPiloto, permissoes: [] }
+  }, 403],
+  ["sem filial", {
+    contexto: { ...contextoPiloto, filiais: [] }
+  }, 403],
+  ["pagina zero", { pagina: "0" }, 422],
+  ["pagina invalida", { pagina: "abc" }, 422],
+  ["pagina acima do limite", { pagina: "201" }, 422],
+]) {
+
+  test("piloto: " + nome, async () => {
+    const lab = laboratorioPiloto(opcoes);
+    const r = await lab.GET();
+
+    assert.equal(r.status, esperado);
+
+    assert.equal(
+      lab.chamadas.some(x => x[0] === "transacao"),
+      false
+    );
+
+    assert.equal(
+      Object.hasOwn(r.body, "colaboradores"),
+      false
+    );
+  });
+}
+
+test("piloto: consulta autorizada e escopo restrito", async () => {
+  const lab = laboratorioPiloto();
+  const r = await lab.GET();
+
+  assert.equal(r.status, 200);
+  assert.equal(r.body.total, 1);
+  assert.equal(r.body.pagina, 1);
+  assert.equal(r.body.tamanho, 100);
+  assert.equal(r.body.totalPaginas, 1);
+  assert.equal(r.body.colaboradores.length, 1);
+
+  assert.equal(
+    r.body.colaboradores[0].filial_id,
+    "filial-A"
+  );
+
+  assert.equal(
+    lab.chamadas.find(x => x[0] === "transacao")[1],
+    "usuario-piloto"
+  );
+
+  const filtro = lab.chamadas.find(x => x[0] === "in");
+
+  assert.equal(filtro[1], "filial_id");
+  assert.equal(filtro[2].length, 1);
+  assert.equal(filtro[2][0], "filial-A");
+
+  assert.deepEqual(
+    lab.chamadas.find(x => x[0] === "range"),
+    ["range", 0, 99]
+  );
+});
+
+test("piloto: pagina seguinte vazia e consistente", async () => {
+  const lab = laboratorioPiloto({
+    pagina: "2",
+    dados: [],
+    total: 1
+  });
+
+  const r = await lab.GET();
+
+  assert.equal(r.status, 200);
+  assert.equal(r.body.pagina, 2);
+  assert.equal(r.body.colaboradores.length, 0);
+  assert.equal(r.body.total, 1);
+
+  assert.deepEqual(
+    lab.chamadas.find(x => x[0] === "range"),
+    ["range", 100, 199]
+  );
+});
+
+for (const [nome, opcoes] of [
+  ["filial externa", {
+    dados: [{
+      id: "A",
+      nome: "Teste",
+      matricula: "1",
+      filial_id: "filial-B"
+    }]
+  }],
+  ["filial nula", {
+    dados: [{
+      id: "A",
+      nome: "Teste",
+      matricula: "1",
+      filial_id: null
+    }]
+  }],
+  ["registro incompleto", {
+    dados: [{ id: "A", filial_id: "filial-A" }]
+  }],
+  ["total inconsistente", { total: 50 }],
+  ["total negativo", { total: -1 }],
+  ["total excessivo", { total: 20001 }],
+  ["falha no banco", { erroBanco: new Error("Teste") }],
+  ["excecao na consulta", { excecao: true }],
+]) {
+
+  test("piloto: bloqueia " + nome, async () => {
+    const lab = laboratorioPiloto(opcoes);
+    const r = await lab.GET();
+
+    assert.equal(r.status, 503);
+    assert.equal(
+      Object.hasOwn(r.body, "colaboradores"),
+      false
+    );
+  });
+}
+
+test("piloto: cache privado e no-store", async () => {
+  const r = await laboratorioPiloto().GET();
+
+  assert.equal(r.status, 200);
+  assert.equal(
+    r.headers["Cache-Control"],
+    "private, no-store"
+  );
+  assert.equal(
+    r.headers["X-Content-Type-Options"],
+    "nosniff"
   );
 });

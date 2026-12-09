@@ -45,6 +45,58 @@ export async function POST(request: NextRequest) {
   }
 
   const {
+    verificarLimiteLoginPiloto,
+  } = require(
+    "../../../../../../scripts/importacoes/limitar-login-piloto.cjs"
+  ) as {
+    verificarLimiteLoginPiloto: (
+      email: string
+    ) => {
+      permitido: boolean;
+      invalido?: boolean;
+      tentarNovamenteEm?: number;
+    };
+  };
+
+  try {
+
+    const limite = verificarLimiteLoginPiloto(
+      credenciais.email
+    );
+
+    if (!limite.permitido) {
+
+      if (limite.invalido) {
+        return respostaAuthPiloto(
+          { erro: "Credenciais invalidas." }, 400
+        );
+      }
+
+      const resposta = respostaAuthPiloto(
+        {
+          erro: "Muitas tentativas. Tente novamente mais tarde.",
+        },
+        429
+      );
+
+      resposta.headers.set(
+        "Retry-After",
+        String(limite.tentarNovamenteEm ?? 300)
+      );
+
+      return resposta;
+    }
+
+  } catch {
+
+    return respostaAuthPiloto(
+      { erro: "Autenticacao temporariamente indisponivel." },
+      503
+    );
+
+  }
+
+  const {
     iniciarSessaoPiloto,
     encerrarSessaoPiloto,
   } = require(
