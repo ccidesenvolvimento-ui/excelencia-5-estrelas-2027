@@ -291,6 +291,13 @@ function laboratorioPiloto({
   total = dados.length,
   erroBanco = null,
   excecao = false,
+  catalogoFiliais = [{
+    id: "filial-A",
+    nome: "Filial ficticia A",
+    ativa: true
+  }],
+  erroCatalogo = null,
+  excecaoCatalogo = false,
 } = {}) {
 
   const chamadas = [];
@@ -378,7 +385,59 @@ function laboratorioPiloto({
         return executar({
           from(tabela) {
             chamadas.push(["from", tabela]);
-            return consulta;
+
+            if (tabela === "colaboradores") {
+              return consulta;
+            }
+
+            if (tabela === "filiais") {
+              return {
+                select(campos) {
+                  chamadas.push([
+                    "select-filiais", campos
+                  ]);
+
+                  assert.equal(
+                    campos,
+                    "id,nome,ativa"
+                  );
+
+                  return {
+                    async in(campo, valores) {
+
+                      chamadas.push([
+                        "in-filiais",
+                        campo,
+                        [...valores]
+                      ]);
+
+                      assert.equal(campo, "id");
+
+                      assert.ok(
+                        valores.every(
+                          id => contexto.filiais.includes(id)
+                        )
+                      );
+
+                      if (excecaoCatalogo) {
+                        throw new Error(
+                          "Falha ficticia no catalogo."
+                        );
+                      }
+
+                      return {
+                        data: catalogoFiliais,
+                        error: erroCatalogo
+                      };
+                    }
+                  };
+                }
+              };
+            }
+
+            throw new Error(
+              "Tabela inesperada: " + tabela
+            );
           }
         });
       }
@@ -505,6 +564,25 @@ test("piloto: consulta autorizada e escopo restrito", async () => {
   );
 
   assert.equal(
+    r.body.colaboradores[0].filial_nome,
+    "Filial ficticia A"
+  );
+
+  const filtroCatalogo =
+    lab.chamadas.find(x => x[0] === "in-filiais");
+
+  assert.equal(filtroCatalogo[1], "id");
+  assert.equal(filtroCatalogo[2].length, 1);
+  assert.equal(filtroCatalogo[2][0], "filial-A");
+
+  assert.equal(
+    lab.chamadas.filter(
+      x => x[0] === "transacao"
+    ).length,
+    1
+  );
+
+  assert.equal(
     lab.chamadas.find(x => x[0] === "transacao")[1],
     "usuario-piloto"
   );
@@ -534,6 +612,13 @@ test("piloto: pagina seguinte vazia e consistente", async () => {
   assert.equal(r.body.pagina, 2);
   assert.equal(r.body.colaboradores.length, 0);
   assert.equal(r.body.total, 1);
+
+  assert.equal(
+    lab.chamadas.some(
+      x => x[0] === "from" && x[1] === "filiais"
+    ),
+    false
+  );
 
   assert.deepEqual(
     lab.chamadas.find(x => x[0] === "range"),
@@ -592,4 +677,269 @@ test("piloto: cache privado e no-store", async () => {
     r.headers["X-Content-Type-Options"],
     "nosniff"
   );
+});
+
+
+// Contrato de identificacao das filiais no piloto.
+
+for (const [nome, opcoes] of [
+
+  ["catalogo ausente", {
+    catalogoFiliais: []
+  }],
+
+  ["catalogo invalido", {
+    catalogoFiliais: null
+  }],
+
+  ["filial externa no catalogo", {
+    catalogoFiliais: [{
+      id: "filial-B",
+      nome: "Filial externa",
+      ativa: true
+    }]
+  }],
+
+  ["filial adicional indevida", {
+    catalogoFiliais: [
+      {
+        id: "filial-A",
+        nome: "Filial ficticia A",
+        ativa: true
+      },
+      {
+        id: "filial-B",
+        nome: "Filial externa",
+        ativa: true
+      }
+    ]
+  }],
+
+  ["filial inativa", {
+    catalogoFiliais: [{
+      id: "filial-A",
+      nome: "Filial ficticia A",
+      ativa: false
+    }]
+  }],
+
+  ["nome ausente", {
+    catalogoFiliais: [{
+      id: "filial-A",
+      ativa: true
+    }]
+  }],
+
+  ["nome vazio", {
+    catalogoFiliais: [{
+      id: "filial-A",
+      nome: "   ",
+      ativa: true
+    }]
+  }],
+
+  ["erro no catalogo", {
+    erroCatalogo: new Error("Falha ficticia")
+  }],
+
+  ["excecao no catalogo", {
+    excecaoCatalogo: true
+  }],
+
+]) {
+
+  test("filiais: bloqueia " + nome, async () => {
+
+    const lab = laboratorioPiloto(opcoes);
+    const r = await lab.GET();
+
+    assert.equal(r.status, 503);
+
+    assert.equal(
+      Object.hasOwn(r.body, "colaboradores"),
+      false
+    );
+
+    assert.equal(
+      Object.hasOwn(r.body, "filiais"),
+      false
+    );
+
+    assert.equal(
+      r.headers["Cache-Control"],
+      "private, no-store"
+    );
+
+  });
+
+}
+
+function colaboradorCatalogo(id, filial) {
+
+  return {
+    id,
+    nome: "Colaborador ficticio " + id,
+    matricula: "MAT-" + id,
+    filial_id: filial,
+    funcao: null,
+    situacao_rh: null,
+    categoria_id: null,
+    categorizacao_status: "pendente",
+    participa_programa: false
+  };
+
+}
+
+test("filiais: consulta duas filiais autorizadas", async () => {
+
+  const lab = laboratorioPiloto({
+
+    contexto: {
+      ...contextoPiloto,
+      filiais: ["filial-A", "filial-B", "filial-C"]
+    },
+
+    dados: [
+      colaboradorCatalogo("A", "filial-A"),
+      colaboradorCatalogo("B", "filial-B"),
+      colaboradorCatalogo("C", "filial-A")
+    ],
+
+    catalogoFiliais: [
+      {
+        id: "filial-B",
+        nome: "Filial ficticia B",
+        ativa: true
+      },
+      {
+        id: "filial-A",
+        nome: "Filial ficticia A",
+        ativa: true
+      }
+    ]
+
+  });
+
+  const r = await lab.GET();
+
+  assert.equal(r.status, 200);
+  assert.equal(r.body.total, 3);
+
+  assert.equal(
+    r.body.colaboradores[0].filial_nome,
+    "Filial ficticia A"
+  );
+
+  assert.equal(
+    r.body.colaboradores[1].filial_nome,
+    "Filial ficticia B"
+  );
+
+  assert.equal(
+    r.body.colaboradores[2].filial_nome,
+    "Filial ficticia A"
+  );
+
+  const filtro = lab.chamadas.find(
+    x => x[0] === "in-filiais"
+  );
+
+  assert.equal(filtro[2].length, 2);
+
+  assert.equal(
+    filtro[2].includes("filial-C"),
+    false
+  );
+
+});
+
+test("filiais: bloqueia identificadores duplicados", async () => {
+
+  const lab = laboratorioPiloto({
+
+    contexto: {
+      ...contextoPiloto,
+      filiais: ["filial-A", "filial-B"]
+    },
+
+    dados: [
+      colaboradorCatalogo("A", "filial-A"),
+      colaboradorCatalogo("B", "filial-B")
+    ],
+
+    catalogoFiliais: [
+      {
+        id: "filial-A",
+        nome: "Filial ficticia A",
+        ativa: true
+      },
+      {
+        id: "filial-A",
+        nome: "Filial duplicada",
+        ativa: true
+      }
+    ]
+
+  });
+
+  const r = await lab.GET();
+
+  assert.equal(r.status, 503);
+
+  assert.equal(
+    Object.hasOwn(r.body, "colaboradores"),
+    false
+  );
+
+});
+
+test("filiais: bloqueia catalogo de outra pagina", async () => {
+
+  const lab = laboratorioPiloto({
+
+    contexto: {
+      ...contextoPiloto,
+      filiais: ["filial-A", "filial-B"]
+    },
+
+    catalogoFiliais: [{
+      id: "filial-B",
+      nome: "Filial de outra pagina",
+      ativa: true
+    }]
+
+  });
+
+  const r = await lab.GET();
+
+  assert.equal(r.status, 503);
+
+  assert.equal(
+    Object.hasOwn(r.body, "colaboradores"),
+    false
+  );
+
+});
+
+test("filiais: normaliza espacos no nome", async () => {
+
+  const lab = laboratorioPiloto({
+
+    catalogoFiliais: [{
+      id: "filial-A",
+      nome: "  Filial ficticia A  ",
+      ativa: true
+    }]
+
+  });
+
+  const r = await lab.GET();
+
+  assert.equal(r.status, 200);
+
+  assert.equal(
+    r.body.colaboradores[0].filial_nome,
+    "Filial ficticia A"
+  );
+
 });

@@ -5,7 +5,9 @@ import {
   liberarBloqueioClassificacao
 } from "./controle-classificacao-rh0034";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { categorias } from "./categorias-rh0034";
+import styles from "./rh0034.module.css";
 
 import {
   lerReferenciaClassificacao,
@@ -25,16 +27,7 @@ type Colaborador = {
 type TipoDecisao =
   "automatica" | "manual" | "nao_participa";
 
-const categorias = [
-  { id: 1, nome: "Florestal" },
-  { id: 2, nome: "Sucro" },
-  { id: 3, nome: "Mineração" },
-  { id: 4, nome: "Bebidas" },
-  { id: 5, nome: "Rodoviário – Cavalo Mecânico" },
-  { id: 6, nome: "Motoristas de Truck/Toco" },
-  { id: 7, nome: "E-commerce" },
-  { id: 8, nome: "Operadores de Máquinas e Tratores" },
-];
+
 
 export default function ClassificacaoRh0034({
   colaborador,
@@ -73,6 +66,33 @@ export default function ClassificacaoRh0034({
     useState(false);
 
   const ocupado = useRef(false);
+  const dialogo = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const elemento = dialogo.current;
+
+    if (!elemento) return;
+
+    const focoAnterior =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const overflowAnterior = document.body.style.overflow;
+
+    elemento.showModal();
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      if (elemento.open) elemento.close();
+
+      document.body.style.overflow = overflowAnterior;
+
+      if (focoAnterior?.isConnected) {
+        focoAnterior.focus();
+      }
+    };
+  }, []);
 
   const [comprovante, setComprovante] = useState<{
     operacaoId: string;
@@ -408,25 +428,43 @@ export default function ClassificacaoRh0034({
   );
 
   return (
-    <section
-      className="painel"
+    <dialog
+      ref={dialogo}
+      className={styles.modalClassificacao}
       aria-labelledby="titulo-classificacao"
+      aria-modal="true"
+      aria-busy={revisando || confirmando}
+      onCancel={evento => {
+        evento.preventDefault();
+
+        if (!revisando && !confirmando && !ocupado.current) {
+          aoFechar();
+        }
+      }}
     >
 
-      <div className="controles">
-        <h2 id="titulo-classificacao">
-          Classificação inicial
-        </h2>
+      <header className={styles.modalCabecalho}>
+        <div>
+          <span className={styles.modalIdentificacao}>
+            CADASTRO RH0034
+          </span>
+          <h2 id="titulo-classificacao">
+            Classificação inicial
+          </h2>
+        </div>
 
         <button
           type="button"
-          className="botao botao-secundario"
+          className={styles.modalFechar}
+          aria-label="Fechar"
           disabled={revisando || confirmando}
-          onClick={aoFechar}
+          onClick={() => {
+            if (!ocupado.current) aoFechar();
+          }}
         >
-          Fechar
+          ×
         </button>
-      </div>
+      </header>
 
       <p>
         <strong>{colaborador.nome}</strong>
@@ -446,7 +484,7 @@ export default function ClassificacaoRh0034({
           : "Ambiente de homologação. A gravação permanente está bloqueada."}
       </p>
 
-      <div className="controles">
+      <div className={styles.modalCampos}>
 
         <div className="campo">
           <label htmlFor="rh-classificacao-tipo">
@@ -533,7 +571,7 @@ export default function ClassificacaoRh0034({
         <small>{motivo.length}/500 caracteres</small>
       </div>
 
-      <div className="controles">
+      <div className={styles.modalAcoes}>
 
         <button
           type="button"
@@ -595,7 +633,7 @@ export default function ClassificacaoRh0034({
         </div>
       )}
 
-    </section>
+    </dialog>
   );
 
 }

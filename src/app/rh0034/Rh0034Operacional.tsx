@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Cabecalho, BlocoTitulo } from "@/components/Elementos";
 import PreviaRh0034 from "./PreviaRh0034";
+import { nomeCategoriaRh0034 } from "./categorias-rh0034";
+import styles from "./rh0034.module.css";
 import ClassificacaoRh0034 from "./ClassificacaoRh0034";
 import ConciliacaoClassificacaoRh0034 from "./ConciliacaoClassificacaoRh0034";
 
@@ -11,6 +13,7 @@ type Colaborador = {
   nome: string;
   matricula: string;
   filial_id: string;
+  filial_nome?: string;
   funcao: string | null;
   situacao_rh: string | null;
   categoria_id: number | string | null;
@@ -26,6 +29,7 @@ export default function Rh0034Operacional({
   const [dados, setDados] = useState<Colaborador[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
+  const [sucesso, setSucesso] = useState("");
   const [busca, setBusca] = useState("");
   const [filial, setFilial] = useState("");
   const [pagina, setPagina] = useState(1);
@@ -155,6 +159,24 @@ export default function Rh0034Operacional({
     [dados]
   );
 
+  const nomesFiliais = useMemo(() => {
+    const nomes = new Map<string, string>();
+
+    for (const pessoa of dados) {
+      if (
+        typeof pessoa.filial_nome === "string" &&
+        pessoa.filial_nome.trim()
+      ) {
+        nomes.set(
+          pessoa.filial_id,
+          pessoa.filial_nome.trim()
+        );
+      }
+    }
+
+    return nomes;
+  }, [dados]);
+
   const exibidos = useMemo(() => dados.filter(p => {
     const termo = `${p.nome} ${p.matricula} ${p.funcao ?? ""}`
       .toLocaleLowerCase("pt-BR");
@@ -191,8 +213,26 @@ export default function Rh0034Operacional({
           descricao="Pesquisa e filtros aplicados à página atual. Alterações e importações exigem validação e auditoria."
         />
 
+        {sucesso && (
+          <div
+            className={styles.confirmacaoSucesso}
+            role="status"
+          >
+            <span>{sucesso}</span>
+            <button
+              type="button"
+              aria-label="Dispensar mensagem de sucesso"
+              onClick={() => setSucesso("")}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {carregando && (
-          <p role="status">Consultando colaboradores...</p>
+          <p role="status" tabIndex={-1}>
+            Consultando colaboradores...
+          </p>
         )}
 
         {erro && (
@@ -224,7 +264,10 @@ export default function Rh0034Operacional({
                 >
                   <option value="">Todas as filiais autorizadas</option>
                   {filiais.map(id => (
-                    <option key={id} value={id}>{id}</option>
+                    <option key={id} value={id}>
+                      {nomesFiliais.get(id) ??
+                        "Filial não identificada"}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -257,13 +300,16 @@ export default function Rh0034Operacional({
                     <tr key={p.id}>
                       <td><strong>{p.nome}</strong></td>
                       <td>{p.matricula}</td>
-                      <td>{p.filial_id}</td>
+                      <td>
+                        {nomesFiliais.get(p.filial_id) ??
+                          "Filial não identificada"}
+                      </td>
                       <td>{p.funcao ?? "Não informada"}</td>
                       <td>{p.situacao_rh ?? "Sem dados"}</td>
                       <td>
                         {p.categorizacao_status === "nao_participa"
                           ? "Não participa"
-                          : p.categoria_id ?? "Pendente"}
+                          : nomeCategoriaRh0034(p.categoria_id)}
                       </td>
                       <td>
                         {p.categorizacao_status === "pendente" &&
@@ -272,7 +318,10 @@ export default function Rh0034Operacional({
                           <button
                             type="button"
                             className="botao botao-secundario"
-                            onClick={() => setClassificacao(p)}
+                            onClick={() => {
+                              setSucesso("");
+                              setClassificacao(p);
+                            }}
                           >
                             Classificar
                           </button>
@@ -347,6 +396,9 @@ export default function Rh0034Operacional({
           aoFechar={() => setClassificacao(null)}
           habilitada={classificacaoHabilitada}
           aoConfirmar={() => {
+            setSucesso(
+              `Classificação de ${classificacao.nome} confirmada com sucesso.`
+            );
             setClassificacao(null);
             setRevisao(valor => valor + 1);
           }}

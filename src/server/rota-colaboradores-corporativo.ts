@@ -51,8 +51,30 @@ type ResultadoConsultaPiloto = {
   error: null;
 };
 
+type FilialPiloto = {
+  id: string;
+  nome: string;
+  ativa: boolean;
+};
+
+type ResultadoConsultaEnriquecida =
+  ResultadoConsultaPiloto & {
+    filiais: FilialPiloto[];
+  };
+
 type ClienteLeituraPiloto = {
-  from: (tabela: "colaboradores") => {
+  from(tabela: "filiais"): {
+    select(campos: string): {
+      in(
+        coluna: "id",
+        valores: string[]
+      ): Promise<{
+        data: FilialPiloto[];
+        error: null;
+      }>;
+    };
+  };
+  from(tabela: "colaboradores"): {
     select: (
       campos: string,
       opcoes: { count: "exact" }
@@ -133,8 +155,8 @@ async function consultarColaboradoresPiloto(
       usuarioId: string;
       executar: (
         cliente: ClienteLeituraPiloto
-      ) => Promise<ResultadoConsultaPiloto>;
-    }) => Promise<ResultadoConsultaPiloto>;
+      ) => Promise<ResultadoConsultaEnriquecida>;
+    }) => Promise<ResultadoConsultaEnriquecida>;
   };
 
   const inicio = (pagina - 1) * tamanho;
@@ -142,15 +164,64 @@ async function consultarColaboradoresPiloto(
 
   const resultado = await executarLeituraPiloto({
     usuarioId: contexto.usuarioId,
-    executar: async cliente => await cliente
-      .from("colaboradores")
-      .select(
-        "id,nome,matricula,filial_id,funcao,situacao_rh,categoria_id,categorizacao_status,participa_programa",
-        { count: "exact" }
-      )
-      .in("filial_id", contexto.filiais)
-      .order("id")
-      .range(inicio, fim),
+    executar: async cliente => {
+
+      const colaboradores = await cliente
+        .from("colaboradores")
+        .select(
+          "id,nome,matricula,filial_id,funcao,situacao_rh,categoria_id,categorizacao_status,participa_programa",
+          { count: "exact" }
+        )
+        .in("filial_id", contexto.filiais)
+        .order("id")
+        .range(inicio, fim);
+
+      if (
+        colaboradores.error !== null ||
+        !Array.isArray(colaboradores.data)
+      ) {
+        throw new Error("Consulta cadastral inconsistente.");
+      }
+
+      const idsAutorizados = new Set(contexto.filiais);
+
+      const ids = [...new Set(
+        colaboradores.data.map(item => item.filial_id)
+      )];
+
+      if (
+        ids.some(id =>
+          typeof id !== "string" ||
+          !idsAutorizados.has(id)
+        )
+      ) {
+        throw new Error("Filial fora do escopo.");
+      }
+
+      if (ids.length === 0) {
+        return {
+          ...colaboradores,
+          filiais: []
+        };
+      }
+
+      const catalogo = await cliente
+        .from("filiais")
+        .select("id,nome,ativa")
+        .in("id", ids);
+
+      if (
+        catalogo.error !== null ||
+        !Array.isArray(catalogo.data)
+      ) {
+        throw new Error("Catalogo de filiais indisponivel.");
+      }
+
+      return {
+        ...colaboradores,
+        filiais: catalogo.data
+      };
+    },
   });
 
   const filiais = new Set(contexto.filiais);
@@ -180,8 +251,49 @@ async function consultarColaboradoresPiloto(
     }, 503);
   }
 
+  const idsConsultados = new Set(
+    resultado.data.map(item => item.filial_id)
+  );
+
+  const nomesFiliais = new Map<string, string>();
+
+  if (
+    !Array.isArray(resultado.filiais) ||
+    resultado.filiais.length !== idsConsultados.size
+  ) {
+    return responder({
+      erro: "Catálogo de filiais inconsistente.",
+    }, 503);
+  }
+
+  for (const filial of resultado.filiais) {
+
+    if (
+      !filial ||
+      typeof filial.id !== "string" ||
+      !idsConsultados.has(filial.id) ||
+      !filiais.has(filial.id) ||
+      nomesFiliais.has(filial.id) ||
+      filial.ativa !== true ||
+      typeof filial.nome !== "string" ||
+      !filial.nome.trim()
+    ) {
+      return responder({
+        erro: "Catálogo de filiais não autorizado.",
+      }, 503);
+    }
+
+    nomesFiliais.set(
+      filial.id,
+      filial.nome.trim()
+    );
+  }
+
   return responder({
-    colaboradores: resultado.data,
+    colaboradores: resultado.data.map(item => ({
+      ...item,
+      filial_nome: nomesFiliais.get(item.filial_id)
+    })),
     pagina,
     tamanho,
     total: resultado.count,
