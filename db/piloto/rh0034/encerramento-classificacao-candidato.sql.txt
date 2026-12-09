@@ -1,0 +1,239 @@
+
+CREATE TABLE
+  excelencia_rh0034_privado_piloto
+    .classificacoes_encerradas (
+      operacao_id uuid PRIMARY KEY,
+      colaborador_id uuid NOT NULL,
+      usuario_id uuid NOT NULL,
+      encerrada_em timestamptz NOT NULL
+        DEFAULT clock_timestamp()
+    );
+
+ALTER TABLE
+  excelencia_rh0034_privado_piloto
+    .classificacoes_encerradas
+ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE
+  excelencia_rh0034_privado_piloto
+    .classificacoes_encerradas
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_rh0034_confirmador_piloto,
+     excelencia_classificacao_executor_piloto;
+
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .impedir_classificacao_encerrada()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+BEGIN
+
+  IF EXISTS (
+    SELECT 1
+    FROM excelencia_rh0034_privado_piloto
+      .classificacoes_encerradas e
+    WHERE e.operacao_id = NEW.id
+  ) THEN
+
+    RAISE EXCEPTION
+      'Operacao de classificacao encerrada'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  RETURN NEW;
+
+END;
+$funcao$;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .impedir_classificacao_encerrada()
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_rh0034_confirmador_piloto,
+     excelencia_classificacao_executor_piloto;
+
+CREATE TRIGGER impedir_classificacao_encerrada
+BEFORE INSERT ON public.historico_categorias
+FOR EACH ROW
+EXECUTE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .impedir_classificacao_encerrada();
+
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_inicial(
+      p_colaborador_id uuid,
+      p_operacao_id uuid
+    )
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+DECLARE
+
+  v_usuario uuid := auth.uid();
+
+  v_existente record;
+
+  v_resultado jsonb;
+
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto'
+     OR v_usuario IS NULL
+     OR p_colaborador_id IS NULL
+     OR p_operacao_id IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT public.pode_ler_colaborador(
+       p_colaborador_id
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+       AND permissao = 'RH0034:Visualizar'
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+       AND permissao = 'RH0034:Editar'
+     )
+  THEN
+
+    RAISE EXCEPTION
+      'Encerramento nao autorizado'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  PERFORM excelencia_rh0034_privado_piloto
+    .bloquear_classificacao_inicial();
+
+  IF auth.uid() IS DISTINCT FROM v_usuario
+     OR NOT public.pode_ler_colaborador(
+       p_colaborador_id
+     )
+  THEN
+
+    RAISE EXCEPTION
+      'Autorizacao revogada'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.historico_categorias
+    WHERE id = p_operacao_id
+  ) THEN
+
+    v_resultado :=
+      excelencia_rh0034_privado_piloto
+        .conciliar_classificacao_inicial(
+          p_colaborador_id,
+          p_operacao_id
+        );
+
+    IF v_resultado->>'estado'
+      IS DISTINCT FROM 'confirmada'
+    THEN
+
+      RAISE EXCEPTION
+        'Operacao inconsistente ou nao autorizada'
+        USING ERRCODE = '42501';
+
+    END IF;
+
+    RETURN v_resultado;
+
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.auditoria
+    WHERE tabela = 'colaboradores'
+    AND acao = 'classificacao_inicial'
+    AND depois->>'historico_id' =
+      p_operacao_id::text
+  ) THEN
+
+    RAISE EXCEPTION
+      'Auditoria sem historico correspondente'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  SELECT
+    colaborador_id,
+    usuario_id
+  INTO v_existente
+  FROM excelencia_rh0034_privado_piloto
+    .classificacoes_encerradas
+  WHERE operacao_id = p_operacao_id;
+
+  IF FOUND THEN
+
+    IF v_existente.colaborador_id
+         IS DISTINCT FROM p_colaborador_id
+       OR v_existente.usuario_id
+         IS DISTINCT FROM v_usuario
+    THEN
+
+      RAISE EXCEPTION
+        'Operacao nao autorizada'
+        USING ERRCODE = '42501';
+
+    END IF;
+
+  ELSE
+
+    INSERT INTO
+      excelencia_rh0034_privado_piloto
+        .classificacoes_encerradas (
+          operacao_id,
+          colaborador_id,
+          usuario_id
+        )
+    VALUES (
+      p_operacao_id,
+      p_colaborador_id,
+      v_usuario
+    );
+
+  END IF;
+
+  RETURN jsonb_build_object(
+    'estado', 'encerrada_sem_confirmacao',
+    'colaboradorId', p_colaborador_id,
+    'operacaoId', p_operacao_id,
+    'confirmacaoComprovada', false,
+    'encerramentoRegistrado', true,
+    'gravacaoExecutada', false,
+    'reenvioAutomaticoPermitido', false
+  );
+
+END;
+$funcao$;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_inicial(uuid,uuid)
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_rh0034_confirmador_piloto,
+     excelencia_classificacao_executor_piloto;
+
+GRANT EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_inicial(uuid,uuid)
+TO excelencia_rh0034_confirmador_piloto;

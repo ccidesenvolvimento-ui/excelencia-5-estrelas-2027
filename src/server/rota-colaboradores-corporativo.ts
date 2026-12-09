@@ -41,6 +41,8 @@ type ColaboradorPiloto = {
   funcao: string | null;
   situacao_rh: string | null;
   categoria_id: number | string | null;
+  categorizacao_status: string;
+  participa_programa: boolean;
 };
 
 type ResultadoConsultaPiloto = {
@@ -143,7 +145,7 @@ async function consultarColaboradoresPiloto(
     executar: async cliente => await cliente
       .from("colaboradores")
       .select(
-        "id,nome,matricula,filial_id,funcao,situacao_rh,categoria_id",
+        "id,nome,matricula,filial_id,funcao,situacao_rh,categoria_id,categorizacao_status,participa_programa",
         { count: "exact" }
       )
       .in("filial_id", contexto.filiais)

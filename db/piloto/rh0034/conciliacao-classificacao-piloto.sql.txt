@@ -1,0 +1,127 @@
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto.conciliar_classificacao_inicial(
+    p_colaborador_id uuid,
+    p_operacao_id uuid
+  )
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+DECLARE
+
+  v_usuario uuid := auth.uid();
+
+  v_historico public.historico_categorias%ROWTYPE;
+
+  v_quantidade integer;
+
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto'
+     OR v_usuario IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Visualizar'
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Editar'
+     )
+  THEN
+    RAISE EXCEPTION 'Conciliacao nao autorizada'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_colaborador_id IS NULL
+     OR p_operacao_id IS NULL
+  THEN
+    RAISE EXCEPTION 'Parametros invalidos'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT public.pode_ler_colaborador(
+    p_colaborador_id
+  ) THEN
+    RAISE EXCEPTION 'Colaborador nao autorizado'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT *
+  INTO v_historico
+  FROM public.historico_categorias
+  WHERE id = p_operacao_id
+    AND colaborador_id = p_colaborador_id
+    AND aprovado_por = v_usuario
+    AND competencia_inicio = DATE '2027-01-01';
+
+  IF NOT FOUND THEN
+
+    RETURN jsonb_build_object(
+      'estado', 'nao_localizada',
+      'confirmacaoComprovada', false,
+      'reenvioAutomaticoPermitido', false
+    );
+
+  END IF;
+
+  SELECT count(*)
+  INTO v_quantidade
+  FROM public.auditoria
+  WHERE tabela = 'colaboradores'
+    AND registro_id = p_colaborador_id::text
+    AND acao = 'classificacao_inicial'
+    AND usuario_id = v_usuario
+    AND depois->>'historico_id' =
+      p_operacao_id::text
+    AND depois->>'competencia_inicio' =
+      '2027-01-01'
+    AND depois->>'categorizacao_status' =
+      v_historico.origem
+    AND depois->>'motivo' =
+      v_historico.motivo
+    AND (
+      depois->'categoria_id'
+      IS NOT DISTINCT FROM
+      coalesce(
+        to_jsonb(v_historico.categoria_id),
+        'null'::jsonb
+      )
+    );
+
+  IF v_quantidade <> 1 THEN
+
+    RAISE EXCEPTION
+      'Registro de conciliacao inconsistente';
+
+  END IF;
+
+  RETURN jsonb_build_object(
+    'estado', 'confirmada',
+    'confirmacaoComprovada', true,
+    'colaboradorId', p_colaborador_id,
+    'operacaoId', p_operacao_id,
+    'historicoId', v_historico.id,
+    'categoriaId', v_historico.categoria_id,
+    'status', v_historico.origem,
+    'competenciaInicio', '2027-01-01',
+    'gravacaoExecutada', true,
+    'reenvioAutomaticoPermitido', false
+  );
+
+END;
+$funcao$;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto.conciliar_classificacao_inicial(
+    uuid,uuid
+  )
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_rh0034_confirmador_piloto;

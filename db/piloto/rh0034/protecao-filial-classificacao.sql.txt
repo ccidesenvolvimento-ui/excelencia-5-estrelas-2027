@@ -1,0 +1,223 @@
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .validar_filial_classificacao(
+      p_colaborador_id uuid,
+      p_filial_id uuid
+    )
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto'
+     OR auth.uid() IS NULL
+     OR p_colaborador_id IS NULL
+     OR p_filial_id IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT public.pode_ler_filial(p_filial_id)
+     OR NOT public.pode_ler_colaborador(p_colaborador_id)
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = auth.uid()
+       AND permissao = 'RH0034:Visualizar'
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = auth.uid()
+       AND permissao = 'RH0034:Editar'
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.colaboradores c
+       WHERE c.id = p_colaborador_id
+       AND c.filial_id = p_filial_id
+     )
+  THEN
+
+    RAISE EXCEPTION
+      'Filial ou operacao nao autorizada'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  RETURN true;
+
+END;
+$funcao$;
+
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .confirmar_classificacao_vinculada(
+      p_colaborador_id uuid,
+      p_tipo text,
+      p_categoria_id smallint,
+      p_motivo text,
+      p_operacao_id uuid,
+      p_filial_id uuid
+    )
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+BEGIN
+
+  PERFORM excelencia_rh0034_privado_piloto
+    .bloquear_classificacao_inicial();
+
+  PERFORM excelencia_rh0034_privado_piloto
+    .validar_filial_classificacao(
+      p_colaborador_id,
+      p_filial_id
+    );
+
+  RETURN excelencia_rh0034_privado_piloto
+    .classificar_inicial_restrita(
+      p_colaborador_id,
+      p_tipo,
+      p_categoria_id,
+      p_motivo,
+      p_operacao_id
+    );
+
+END;
+$funcao$;
+
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .conciliar_classificacao_vinculada(
+      p_colaborador_id uuid,
+      p_operacao_id uuid,
+      p_filial_id uuid
+    )
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+BEGIN
+
+  PERFORM excelencia_rh0034_privado_piloto
+    .validar_filial_classificacao(
+      p_colaborador_id,
+      p_filial_id
+    );
+
+  RETURN excelencia_rh0034_privado_piloto
+    .conciliar_classificacao_inicial(
+      p_colaborador_id,
+      p_operacao_id
+    );
+
+END;
+$funcao$;
+
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_vinculada(
+      p_colaborador_id uuid,
+      p_operacao_id uuid,
+      p_filial_id uuid
+    )
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+BEGIN
+
+  PERFORM excelencia_rh0034_privado_piloto
+    .bloquear_classificacao_inicial();
+
+  PERFORM excelencia_rh0034_privado_piloto
+    .validar_filial_classificacao(
+      p_colaborador_id,
+      p_filial_id
+    );
+
+  RETURN excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_inicial(
+      p_colaborador_id,
+      p_operacao_id
+    );
+
+END;
+$funcao$;
+
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .validar_filial_classificacao(uuid,uuid)
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_rh0034_confirmador_piloto,
+     excelencia_classificacao_executor_piloto;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .confirmar_classificacao_vinculada(
+      uuid,text,smallint,text,uuid,uuid
+    )
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_classificacao_executor_piloto;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .conciliar_classificacao_vinculada(uuid,uuid,uuid)
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_classificacao_executor_piloto;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_vinculada(uuid,uuid,uuid)
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_login_piloto,
+     excelencia_classificacao_executor_piloto;
+
+
+GRANT EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .confirmar_classificacao_vinculada(
+      uuid,text,smallint,text,uuid,uuid
+    )
+TO excelencia_rh0034_confirmador_piloto;
+
+GRANT EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .conciliar_classificacao_vinculada(uuid,uuid,uuid)
+TO excelencia_rh0034_confirmador_piloto;
+
+GRANT EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_vinculada(uuid,uuid,uuid)
+TO excelencia_rh0034_confirmador_piloto;
+
+
+-- Impedir acesso direto aos contratos anteriores.
+
+REVOKE EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .classificar_inicial_restrita(
+      uuid,text,smallint,text,uuid
+    )
+FROM excelencia_rh0034_confirmador_piloto;
+
+REVOKE EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .conciliar_classificacao_inicial(uuid,uuid)
+FROM excelencia_rh0034_confirmador_piloto;
+
+REVOKE EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto
+    .encerrar_classificacao_inicial(uuid,uuid)
+FROM excelencia_rh0034_confirmador_piloto;

@@ -144,7 +144,7 @@ jobs:
           done
 
       - name: Compilar sistema
-        run: npm run build
+        run: bash scripts/build-github-pages.sh
         env:
           NEXT_PUBLIC_DEPLOY_TARGET: github-pages
           NEXT_PUBLIC_BASE_PATH: /excelencia-5-estrelas-2027

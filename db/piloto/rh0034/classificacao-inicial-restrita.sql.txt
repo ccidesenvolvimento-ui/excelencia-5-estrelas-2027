@@ -1,0 +1,392 @@
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto.classificar_inicial_restrita(
+    p_colaborador_id uuid,
+    p_tipo text,
+    p_categoria_id smallint,
+    p_motivo text
+  )
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+DECLARE
+
+  v_usuario uuid := auth.uid();
+  v_colaborador public.colaboradores%ROWTYPE;
+  v_funcao text;
+  v_categoria_prioritaria smallint;
+  v_exclusao_obrigatoria boolean;
+  v_historico uuid;
+  v_antes jsonb;
+  v_depois jsonb;
+  v_motivo text;
+  v_quantidade integer;
+
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto' THEN
+    RAISE EXCEPTION 'Banco nao autorizado';
+  END IF;
+
+  IF v_usuario IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Editar'
+      )
+      OR NOT EXISTS (
+        SELECT 1
+        FROM public.permissoes_usuario
+        WHERE usuario_id = v_usuario
+          AND permissao = 'RH0034:Visualizar'
+      ) THEN
+
+    RAISE EXCEPTION 'Classificacao nao autorizada'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  IF p_colaborador_id IS NULL
+     OR p_tipo IS NULL
+     OR p_tipo NOT IN (
+       'automatica',
+       'manual',
+       'nao_participa'
+     ) THEN
+
+    RAISE EXCEPTION 'Parametros invalidos'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  v_motivo := btrim(p_motivo);
+
+  IF v_motivo IS NULL
+     OR char_length(v_motivo) NOT BETWEEN 10 AND 500
+  THEN
+
+    RAISE EXCEPTION 'Justificativa invalida'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext(
+      'excelencia2027:rh0034:confirmacao'
+    )
+  );
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext(
+      'excelencia2027:notas-pilares:confirmacao'
+    )
+  );
+
+  LOCK TABLE
+    public.perfis,
+    public.permissoes_usuario,
+    public.filiais_usuario,
+    public.empresas,
+    public.filiais,
+    public.categorias,
+    public.colaboradores,
+    public.historico_categorias,
+    public.importacoes,
+    public.notas_mensais,
+    public.regras_classificacao,
+    public.auditoria
+  IN SHARE ROW EXCLUSIVE MODE;
+
+  IF auth.uid() IS DISTINCT FROM v_usuario
+     OR NOT public.eh_administrador_ativo()
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Editar'
+      )
+      OR NOT EXISTS (
+        SELECT 1
+        FROM public.permissoes_usuario
+        WHERE usuario_id = v_usuario
+          AND permissao = 'RH0034:Visualizar'
+      ) THEN
+
+    RAISE EXCEPTION 'Autorizacao revogada'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  SELECT *
+  INTO v_colaborador
+  FROM public.colaboradores
+  WHERE id = p_colaborador_id
+  FOR UPDATE;
+
+  IF NOT FOUND
+     OR NOT public.pode_ler_filial(
+       v_colaborador.filial_id
+     ) THEN
+
+    RAISE EXCEPTION 'Colaborador nao autorizado'
+      USING ERRCODE = '42501';
+
+  END IF;
+
+  IF v_colaborador.categorizacao_status
+       <> 'pendente'
+     OR v_colaborador.categoria_id IS NOT NULL
+     OR v_colaborador.participa_programa
+     OR v_colaborador.desligado_manual
+     OR v_colaborador.desligado_em IS NOT NULL
+     OR EXISTS (
+       SELECT 1
+       FROM public.historico_categorias
+       WHERE colaborador_id = p_colaborador_id
+     )
+     OR EXISTS (
+       SELECT 1
+       FROM public.notas_mensais
+       WHERE colaborador_id = p_colaborador_id
+     ) THEN
+
+    RAISE EXCEPTION
+      'Somente classificacao inicial permitida'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  /*
+   * A primeira entrega candidata nao utiliza
+   * regras dinamicas por operacao.
+   * Bloqueia se esse contrato mudar.
+   */
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.regras_classificacao
+    WHERE ativa IS TRUE
+  ) THEN
+
+    RAISE EXCEPTION
+      'Regras dinamicas exigem nova validacao'
+      USING ERRCODE = '22023';
+
+  END IF;
+
+  v_funcao := btrim(
+    regexp_replace(
+      upper(
+        regexp_replace(
+          normalize(
+            coalesce(v_colaborador.funcao, ''),
+            NFD
+          ),
+          U&'[\0300-\036F]',
+          '',
+          'g'
+        ) COLLATE pg_catalog."C"
+      ),
+      '[^A-Z0-9]+',
+      ' ',
+      'g'
+    )
+  );
+
+  v_exclusao_obrigatoria :=
+    (
+      v_funcao ~ '\mOPERADOR\M'
+      AND v_funcao ~ '\mEMPILHADEIRA\M'
+    )
+    OR v_funcao ~ '\mMANOBRISTA\M'
+    OR (
+      v_funcao ~ '\mMOTORISTA\M'
+      AND v_funcao ~ '\mINSTRUTOR\M'
+    );
+
+  IF NOT v_exclusao_obrigatoria THEN
+
+    IF v_funcao ~ '\mMOTORISTA\M'
+       AND v_funcao ~ '\m(TRUCK|TOCO|BITRUCK)\M'
+    THEN
+
+      v_categoria_prioritaria := 6;
+
+    ELSIF v_funcao ~ '\mTRATORISTA\M'
+       OR (
+         v_funcao ~ '\mOPERADOR\M'
+         AND v_funcao ~
+           '\m(MAQUINA|MAQUINAS|TRATOR|TRATORES)\M'
+       )
+    THEN
+
+      v_categoria_prioritaria := 8;
+
+    END IF;
+
+  END IF;
+
+  IF p_tipo = 'nao_participa' THEN
+
+    IF v_categoria_prioritaria IS NOT NULL THEN
+      RAISE EXCEPTION
+        'Exclusao contradiz regra prioritaria homologada'
+        USING ERRCODE = '22023';
+    END IF;
+
+    IF p_categoria_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Nao participante com categoria'
+        USING ERRCODE = '22023';
+    END IF;
+
+  ELSE
+
+    IF p_categoria_id IS NULL
+       OR p_categoria_id NOT BETWEEN 1 AND 8
+       OR NOT EXISTS (
+         SELECT 1
+         FROM public.categorias
+         WHERE id = p_categoria_id
+       ) THEN
+
+      RAISE EXCEPTION 'Categoria invalida'
+        USING ERRCODE = '22023';
+
+    END IF;
+
+    IF v_exclusao_obrigatoria THEN
+
+      RAISE EXCEPTION 'Exclusao obrigatoria'
+        USING ERRCODE = '22023';
+
+    END IF;
+
+    IF v_categoria_prioritaria IS NOT NULL
+       AND p_categoria_id <> v_categoria_prioritaria
+    THEN
+
+      RAISE EXCEPTION
+        'Categoria contradiz regra prioritaria'
+        USING ERRCODE = '22023';
+
+    END IF;
+
+    IF p_tipo = 'automatica'
+       AND p_categoria_id IS DISTINCT FROM
+         v_categoria_prioritaria
+    THEN
+
+      RAISE EXCEPTION 'Regra automatica nao comprovada'
+        USING ERRCODE = '22023';
+
+    END IF;
+
+  END IF;
+
+  v_antes := jsonb_build_object(
+    'categoria_id', v_colaborador.categoria_id,
+    'participa_programa',
+      v_colaborador.participa_programa,
+    'categorizacao_status',
+      v_colaborador.categorizacao_status
+  );
+
+  UPDATE public.colaboradores
+  SET
+    categoria_id = p_categoria_id,
+    participa_programa =
+      p_tipo <> 'nao_participa',
+    categorizacao_status = p_tipo,
+    atualizado_em = now()
+  WHERE id = p_colaborador_id
+    AND categorizacao_status = 'pendente'
+    AND categoria_id IS NULL
+    AND participa_programa IS FALSE;
+
+  GET DIAGNOSTICS v_quantidade = ROW_COUNT;
+
+  IF v_quantidade <> 1 THEN
+    RAISE EXCEPTION 'Atualizacao inconsistente';
+  END IF;
+
+  INSERT INTO public.historico_categorias (
+    colaborador_id,
+    categoria_id,
+    origem,
+    competencia_inicio,
+    competencia_fim,
+    motivo,
+    aprovado_por
+  )
+  VALUES (
+    p_colaborador_id,
+    p_categoria_id,
+    p_tipo,
+    DATE '2027-01-01',
+    NULL,
+    v_motivo,
+    v_usuario
+  )
+  RETURNING id INTO v_historico;
+
+  v_depois := jsonb_build_object(
+    'categoria_id', p_categoria_id,
+    'participa_programa',
+      p_tipo <> 'nao_participa',
+    'categorizacao_status', p_tipo,
+    'historico_id', v_historico,
+    'competencia_inicio', '2027-01-01',
+    'motivo', v_motivo
+  );
+
+  INSERT INTO public.auditoria (
+    tabela,
+    registro_id,
+    acao,
+    usuario_id,
+    antes,
+    depois
+  )
+  VALUES (
+    'colaboradores',
+    p_colaborador_id::text,
+    'classificacao_inicial',
+    v_usuario,
+    v_antes,
+    v_depois
+  );
+
+  RETURN jsonb_build_object(
+    'colaboradorId', p_colaborador_id,
+    'historicoId', v_historico,
+    'categoriaId', p_categoria_id,
+    'status', p_tipo,
+    'gravacaoTransacionalExecutada', true
+  );
+
+END;
+$funcao$;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto.classificar_inicial_restrita(
+    uuid,text,smallint,text
+  )
+FROM PUBLIC, anon, authenticated;
+
+
+ALTER FUNCTION
+  excelencia_rh0034_privado_piloto.classificar_inicial_restrita(
+    uuid,text,smallint,text
+  )
+OWNER TO excelencia_classificacao_executor_piloto;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto.classificar_inicial_restrita(
+    uuid,text,smallint,text
+  )
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_confirmador_piloto,
+     excelencia_rh0034_login_piloto;

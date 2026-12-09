@@ -1,0 +1,205 @@
+BEGIN;
+
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '20s';
+
+DO $$
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto' THEN
+    RAISE EXCEPTION 'Banco incorreto';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname =
+      'excelencia_classificacao_executor_piloto'
+  ) THEN
+    RAISE EXCEPTION 'Executor ja existente';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.permissoes_usuario
+    WHERE permissao = 'RH0034:Editar'
+  ) THEN
+    RAISE EXCEPTION 'Permissao residual';
+  END IF;
+
+END;
+$$;
+
+CREATE ROLE excelencia_classificacao_executor_piloto
+  NOLOGIN NOINHERIT NOSUPERUSER
+  NOCREATEROLE NOCREATEDB
+  NOREPLICATION NOBYPASSRLS;
+
+GRANT USAGE ON SCHEMA
+  public,
+  auth,
+  excelencia_rh0034_privado_piloto
+TO excelencia_classificacao_executor_piloto;
+
+GRANT EXECUTE ON FUNCTION
+  auth.uid(),
+  public.eh_administrador_ativo(),
+  public.pode_ler_filial(uuid),
+  public.pode_ler_colaborador(uuid)
+TO excelencia_classificacao_executor_piloto;
+
+GRANT SELECT ON
+  public.perfis,
+  public.permissoes_usuario,
+  public.filiais_usuario,
+  public.empresas,
+  public.filiais,
+  public.categorias,
+  public.colaboradores,
+  public.historico_categorias,
+  public.importacoes,
+  public.notas_mensais,
+  public.regras_classificacao
+TO excelencia_classificacao_executor_piloto;
+
+GRANT UPDATE (
+  categoria_id,
+  participa_programa,
+  categorizacao_status,
+  atualizado_em
+)
+ON public.colaboradores
+TO excelencia_classificacao_executor_piloto;
+
+GRANT INSERT (
+  colaborador_id,
+  categoria_id,
+  origem,
+  competencia_inicio,
+  competencia_fim,
+  motivo,
+  aprovado_por
+)
+ON public.historico_categorias
+TO excelencia_classificacao_executor_piloto;
+
+GRANT INSERT (
+  tabela,
+  registro_id,
+  acao,
+  usuario_id,
+  antes,
+  depois
+)
+ON public.auditoria
+TO excelencia_classificacao_executor_piloto;
+
+GRANT USAGE ON SEQUENCE
+  public.auditoria_id_seq
+TO excelencia_classificacao_executor_piloto;
+
+DO $$
+DECLARE
+  v_tabela text;
+BEGIN
+
+  FOREACH v_tabela IN ARRAY ARRAY[
+    'perfis',
+    'permissoes_usuario',
+    'filiais_usuario',
+    'empresas',
+    'filiais',
+    'categorias',
+    'colaboradores',
+    'historico_categorias',
+    'importacoes',
+    'notas_mensais',
+    'regras_classificacao'
+  ]
+  LOOP
+
+    EXECUTE format(
+      'CREATE POLICY classificacao_executor_leitura
+       ON public.%I
+       FOR SELECT
+       TO excelencia_classificacao_executor_piloto
+       USING (public.eh_administrador_ativo())',
+      v_tabela
+    );
+
+  END LOOP;
+
+END;
+$$;
+
+CREATE POLICY classificacao_executor_atualizacao
+ON public.colaboradores
+FOR UPDATE
+TO excelencia_classificacao_executor_piloto
+
+USING (
+  public.eh_administrador_ativo()
+  AND public.pode_ler_filial(filial_id)
+  AND categorizacao_status = 'pendente'
+  AND categoria_id IS NULL
+  AND participa_programa IS FALSE
+)
+
+WITH CHECK (
+  public.eh_administrador_ativo()
+  AND public.pode_ler_filial(filial_id)
+  AND (
+    (
+      categorizacao_status IN (
+        'automatica', 'manual'
+      )
+      AND categoria_id BETWEEN 1 AND 8
+      AND participa_programa IS TRUE
+    )
+    OR
+    (
+      categorizacao_status = 'nao_participa'
+      AND categoria_id IS NULL
+      AND participa_programa IS FALSE
+    )
+  )
+);
+
+CREATE POLICY classificacao_executor_historico
+ON public.historico_categorias
+FOR INSERT
+TO excelencia_classificacao_executor_piloto
+
+WITH CHECK (
+  public.eh_administrador_ativo()
+  AND public.pode_ler_colaborador(colaborador_id)
+  AND aprovado_por = auth.uid()
+  AND competencia_inicio = DATE '2027-01-01'
+  AND competencia_fim IS NULL
+  AND regra_id IS NULL
+  AND (
+    (
+      origem IN ('automatica', 'manual')
+      AND categoria_id BETWEEN 1 AND 8
+    )
+    OR
+    (
+      origem = 'nao_participa'
+      AND categoria_id IS NULL
+    )
+  )
+);
+
+CREATE POLICY classificacao_executor_auditoria
+ON public.auditoria
+FOR INSERT
+TO excelencia_classificacao_executor_piloto
+
+WITH CHECK (
+  public.eh_administrador_ativo()
+  AND usuario_id = auth.uid()
+  AND tabela = 'colaboradores'
+  AND acao = 'classificacao_inicial'
+);
+
+GRANT INSERT (id)
+ON public.historico_categorias
+TO excelencia_classificacao_executor_piloto;

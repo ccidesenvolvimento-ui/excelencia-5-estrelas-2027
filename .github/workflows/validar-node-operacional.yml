@@ -92,6 +92,20 @@ jobs:
           node scripts/testar-leitura-ranking-efetivo.cjs
           node scripts/testar-rh-temporal.cjs
           node scripts/testar-vinculo-preparacao-rh0034.cjs
+          node scripts/testar-prioridade-classificacao-rh0034.cjs
+          node scripts/testar-decisao-classificacao-rh0034.cjs
+          node scripts/testar-historico-classificacao-rh0034.cjs
+          node scripts/testar-integracao-classificacao-historico-rh0034.cjs
+          node scripts/testar-gateway-classificacao-rh0034.cjs
+          node scripts/testar-confirmacao-classificacao-piloto.cjs
+          node scripts/testar-transacao-classificacao-piloto.cjs
+          node scripts/testar-conciliacao-classificacao-piloto.cjs
+          node scripts/testar-controle-classificacao-interface.cjs
+          node scripts/testar-encerramento-classificacao-piloto.cjs
+          node scripts/testar-vinculo-classificacao-piloto.cjs
+          node scripts/testar-integracao-assinada-classificacao.cjs
+          node scripts/testar-contexto-transacional-classificacao.cjs
+          env -u CI -u GITHUB_ACTIONS -u GITHUB_RUN_ID node scripts/testar-emissao-classificacao-piloto.cjs
 
       - name: Testar ranking indicadores e relatorios
         run: node scripts/testar-ranking-operacional.cjs

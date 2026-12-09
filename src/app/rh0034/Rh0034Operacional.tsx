@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Cabecalho, BlocoTitulo } from "@/components/Elementos";
 import PreviaRh0034 from "./PreviaRh0034";
+import ClassificacaoRh0034 from "./ClassificacaoRh0034";
+import ConciliacaoClassificacaoRh0034 from "./ConciliacaoClassificacaoRh0034";
 
 type Colaborador = {
   id: string;
@@ -11,10 +13,16 @@ type Colaborador = {
   filial_id: string;
   funcao: string | null;
   situacao_rh: string | null;
-  categoria_id: string | null;
+  categoria_id: number | string | null;
+  categorizacao_status?: string;
+  participa_programa?: boolean;
 };
 
-export default function Rh0034Operacional() {
+export default function Rh0034Operacional({
+  classificacaoHabilitada = false
+}: {
+  classificacaoHabilitada?: boolean;
+}) {
   const [dados, setDados] = useState<Colaborador[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
@@ -22,6 +30,8 @@ export default function Rh0034Operacional() {
   const [filial, setFilial] = useState("");
   const [pagina, setPagina] = useState(1);
   const [revisao, setRevisao] = useState(0);
+  const [classificacao, setClassificacao] =
+    useState<Colaborador | null>(null);
 
   const [total, setTotal] = useState<number | null>(null);
   const [totalPaginas, setTotalPaginas] = useState<number | null>(null);
@@ -32,6 +42,7 @@ export default function Rh0034Operacional() {
     setCarregando(true);
     setErro("");
     setDados([]);
+    setClassificacao(null);
 
     async function consultar() {
       try {
@@ -238,6 +249,7 @@ export default function Rh0034Operacional() {
                     <th>Função</th>
                     <th>Situação RH</th>
                     <th>Categoria</th>
+                    <th>Classificação</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -248,12 +260,37 @@ export default function Rh0034Operacional() {
                       <td>{p.filial_id}</td>
                       <td>{p.funcao ?? "Não informada"}</td>
                       <td>{p.situacao_rh ?? "Sem dados"}</td>
-                      <td>{p.categoria_id ?? "Pendente"}</td>
+                      <td>
+                        {p.categorizacao_status === "nao_participa"
+                          ? "Não participa"
+                          : p.categoria_id ?? "Pendente"}
+                      </td>
+                      <td>
+                        {p.categorizacao_status === "pendente" &&
+                         p.categoria_id === null &&
+                         p.participa_programa === false ? (
+                          <button
+                            type="button"
+                            className="botao botao-secundario"
+                            onClick={() => setClassificacao(p)}
+                          >
+                            Classificar
+                          </button>
+                        ) : (
+                          <span>
+                            {p.categorizacao_status === "nao_participa"
+                              ? "Não participante"
+                              : p.categoria_id !== null
+                                ? "Classificado"
+                                : "Indisponível"}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                   {exibidos.length === 0 && (
                     <tr>
-                      <td colSpan={6}>
+                      <td colSpan={7}>
                         Nenhum colaborador encontrado nesta seleção.
                       </td>
                     </tr>
@@ -295,6 +332,26 @@ export default function Rh0034Operacional() {
           </>
         )}
       </section>
+      <ConciliacaoClassificacaoRh0034
+        habilitada={classificacaoHabilitada}
+        aoConfirmar={() => {
+          setClassificacao(null);
+          setRevisao(valor => valor + 1);
+        }}
+      />
+
+      {classificacao && (
+        <ClassificacaoRh0034
+          key={classificacao.id}
+          colaborador={classificacao}
+          aoFechar={() => setClassificacao(null)}
+          habilitada={classificacaoHabilitada}
+          aoConfirmar={() => {
+            setClassificacao(null);
+            setRevisao(valor => valor + 1);
+          }}
+        />
+      )}
       <PreviaRh0034
         aoConfirmar={() => {
           setPagina(1);

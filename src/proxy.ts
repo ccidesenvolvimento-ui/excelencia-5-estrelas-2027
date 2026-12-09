@@ -214,6 +214,32 @@ async function proxyPiloto(request: NextRequest) {
       )
     );
 
+  // Revisao inicial de classificacao: somente leitura.
+  // O handler valida origem, sessao, permissao e filial.
+  const rotaClassificacaoRh0034Permitida =
+    process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
+    process.env.EXCELENCIA_RH0034_CLASSIFICACAO_PREVIA_ENABLED === "true" &&
+    process.env.EXCELENCIA_RH0034_CONFIRMACAO_ENABLED === "false" &&
+    caminho === "/api/rh0034/classificar" &&
+    metodo === "POST";
+
+  const rotaPersistenciaClassificacaoPermitida =
+    process.env.EXCELENCIA_RH0034_CLASSIFICACAO_VINCULO_LAB === "true" &&
+    process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
+    process.env.EXCELENCIA_RH0034_CLASSIFICACAO_PREVIA_ENABLED === "true" &&
+    process.env.EXCELENCIA_RH0034_CLASSIFICACAO_PERSISTENCIA_LAB === "true" &&
+    process.env.EXCELENCIA_RH0034_CLASSIFICACAO_GRAVACAO_HTTP_ENABLED === "true" &&
+    process.env.EXCELENCIA_RH0034_CONFIRMACAO_ENABLED === "false" &&
+    metodo === "POST" &&
+    (
+      caminho === "/api/rh0034/classificar/confirmar" ||
+      caminho === "/api/rh0034/classificar/conciliar" ||
+      (
+        caminho === "/api/rh0034/classificar/encerrar" &&
+        process.env.EXCELENCIA_RH0034_CLASSIFICACAO_ENCERRAMENTO_LAB === "true"
+      )
+    );
+
   const rotaColaboradoresRh0034Permitida =
     process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
     caminho === "/api/corporativo/colaboradores" &&
@@ -221,6 +247,8 @@ async function proxyPiloto(request: NextRequest) {
 
   if (
     rotaOperacionalRh0034Permitida ||
+    rotaClassificacaoRh0034Permitida ||
+    rotaPersistenciaClassificacaoPermitida ||
     rotaColaboradoresRh0034Permitida ||
     rotaNotasPermitida ||
     rotaConfirmacaoPermitida ||

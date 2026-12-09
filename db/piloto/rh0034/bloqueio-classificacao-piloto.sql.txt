@@ -1,0 +1,94 @@
+
+CREATE FUNCTION
+  excelencia_rh0034_privado_piloto.bloquear_classificacao_inicial()
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $funcao$
+DECLARE
+  v_usuario uuid := auth.uid();
+BEGIN
+
+  IF current_database() <> 'excelencia5_piloto'
+     OR v_usuario IS NULL
+     OR NOT public.eh_administrador_ativo()
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Editar'
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Visualizar'
+     )
+  THEN
+    RAISE EXCEPTION 'Bloqueio nao autorizado'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext(
+      'excelencia2027:rh0034:confirmacao'
+    )) THEN
+    RAISE EXCEPTION 'Classificacao concorrente'
+      USING ERRCODE = '55P03';
+  END IF;
+
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext(
+      'excelencia2027:notas-pilares:confirmacao'
+    )) THEN
+    RAISE EXCEPTION 'Classificacao concorrente'
+      USING ERRCODE = '55P03';
+  END IF;
+
+  LOCK TABLE
+    public.perfis,
+    public.permissoes_usuario,
+    public.filiais_usuario,
+    public.empresas,
+    public.filiais,
+    public.categorias,
+    public.colaboradores,
+    public.historico_categorias,
+    public.importacoes,
+    public.notas_mensais,
+    public.regras_classificacao,
+    public.auditoria
+  IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+
+  IF auth.uid() IS DISTINCT FROM v_usuario
+     OR NOT public.eh_administrador_ativo()
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Editar'
+     )
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.permissoes_usuario
+       WHERE usuario_id = v_usuario
+         AND permissao = 'RH0034:Visualizar'
+     )
+  THEN
+    RAISE EXCEPTION 'Autorizacao revogada'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN true;
+
+END;
+$funcao$;
+
+REVOKE ALL ON FUNCTION
+  excelencia_rh0034_privado_piloto.bloquear_classificacao_inicial()
+FROM PUBLIC, anon, authenticated,
+     excelencia_rh0034_confirmador_piloto,
+     excelencia_rh0034_login_piloto;
+
+GRANT EXECUTE ON FUNCTION
+  excelencia_rh0034_privado_piloto.bloquear_classificacao_inicial()
+TO excelencia_classificacao_executor_piloto;
