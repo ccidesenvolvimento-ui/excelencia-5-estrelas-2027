@@ -94,6 +94,7 @@ jobs:
           node scripts/testar-contrato-confirmacao-interface.cjs
           node scripts/testar-isolamento-confirmacao-interface.cjs
           node scripts/testar-conciliacao-seguranca.cjs
+          node scripts/testar-protecao-zip-xlsx.cjs
           node scripts/testar-processamento-xlsx-seguranca.cjs
           node scripts/testar-fechamento-seguranca.cjs
           FIXTURES_SEGURANCA="$(mktemp -d)"

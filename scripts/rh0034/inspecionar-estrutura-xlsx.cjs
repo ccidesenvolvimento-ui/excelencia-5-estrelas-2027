@@ -2,6 +2,11 @@
 
 const ExcelJS = require("exceljs");
 
+const {
+  validarEstruturaZipXlsx
+} = require("../importacoes/validar-estrutura-zip-xlsx.cjs");
+
+
 const LIMITE_BYTES = 15 * 1024 * 1024;
 const LIMITE_ABAS = 20;
 const LIMITE_COLUNAS = 200;
@@ -44,6 +49,7 @@ async function inspecionarEstruturaXlsx(buffer) {
   const livro = new ExcelJS.Workbook();
 
   try {
+    validarEstruturaZipXlsx(buffer);
     await livro.xlsx.load(buffer);
   } catch {
     throw new Error("Não foi possível interpretar o XLSX.");

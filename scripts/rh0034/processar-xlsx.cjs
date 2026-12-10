@@ -3,6 +3,11 @@
 const ExcelJS = require("exceljs");
 
 const {
+  validarEstruturaZipXlsx
+} = require("../importacoes/validar-estrutura-zip-xlsx.cjs");
+
+
+const {
   localizarCabecalhoRh0034,
 } = require("./mapear-cabecalho.cjs");
 
@@ -29,6 +34,7 @@ async function processarXlsxRh0034(buffer) {
   const livro = new ExcelJS.Workbook();
 
   try {
+    validarEstruturaZipXlsx(buffer);
     await livro.xlsx.load(buffer);
   } catch {
     throw new Error("Arquivo XLSX inválido ou corrompido.");

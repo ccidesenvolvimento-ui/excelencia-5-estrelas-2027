@@ -1,6 +1,11 @@
 "use strict";
 
 const ExcelJS = require("exceljs");
+
+const {
+  validarEstruturaZipXlsx
+} = require("./validar-estrutura-zip-xlsx.cjs");
+
 const crypto = require("node:crypto");
 
 const LIMITE_BYTES = 10 * 1024 * 1024;
@@ -116,6 +121,8 @@ async function processarXlsxSeguranca({
   const configuracao = TIPOS[tipo];
 
   const livro = new ExcelJS.Workbook();
+
+  validarEstruturaZipXlsx(buffer);
 
   await livro.xlsx.load(buffer);
 

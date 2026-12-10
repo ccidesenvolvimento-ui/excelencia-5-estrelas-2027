@@ -1,5 +1,7 @@
 "use client";
 
+import SegurancaOperacional from "./SegurancaOperacional";
+
 import {
   useEffect,
   useRef,
@@ -1500,13 +1502,7 @@ export default function PreviaNotasOperacional() {
         )}
       </section>
 
-      <section className="painel">
-        <p>
-          Segurança utiliza dois relatórios independentes:
-          advertências e acidentes. A ausência de registros
-          não autoriza nota 100 automaticamente.
-        </p>
-      </section>
+      <SegurancaOperacional />
     </main>
   );
 }

@@ -189,6 +189,32 @@ async function proxyPiloto(request: NextRequest) {
       caminho === "/api/importacoes/notas/conciliar"
     );
 
+  // Seguranca operacional: somente rotas e metodos
+  // explicitamente autorizados no ambiente piloto.
+  // Cada handler revalida sessao, perfil, filial e fonte.
+
+  const rotaSegurancaPermitida =
+    process.env.EXCELENCIA_SEGURANCA_PILOTO_ENABLED === "true" &&
+    process.env.EXCELENCIA_SEGURANCA_GATEWAY_ENABLED === "true" &&
+    process.env.EXCELENCIA_SEGURANCA_HTTP_ENABLED === "true" &&
+    (
+      (
+        caminho === "/api/importacoes/seguranca/contexto" &&
+        metodo === "GET"
+      ) ||
+      (
+        metodo === "POST" &&
+        (
+          caminho === "/api/importacoes/seguranca/preparar" ||
+          caminho === "/api/importacoes/seguranca/conciliar" ||
+          (
+            caminho === "/api/importacoes/seguranca/confirmar" &&
+            process.env.EXCELENCIA_SEGURANCA_CONFIRMACAO_ENABLED === "true"
+          )
+        )
+      )
+    );
+
   const rotaRankingPermitida =
     process.env.EXCELENCIA_RANKING_PREVIA_ENABLED === "true" &&
     process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED === "true" &&
@@ -251,6 +277,7 @@ async function proxyPiloto(request: NextRequest) {
     rotaPersistenciaClassificacaoPermitida ||
     rotaColaboradoresRh0034Permitida ||
     rotaNotasPermitida ||
+    rotaSegurancaPermitida ||
     rotaConfirmacaoPermitida ||
     rotaRankingPermitida ||
     rotaPreviaRh0034Permitida

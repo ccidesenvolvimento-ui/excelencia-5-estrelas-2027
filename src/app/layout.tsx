@@ -6,7 +6,8 @@ import "./modulos.css";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 const piloto =
-  process.env.EXCELENCIA_NOTAS_AMBIENTE === "piloto";
+  process.env.EXCELENCIA_NOTAS_AMBIENTE === "piloto" ||
+  process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED === "true";
 
 export const metadata: Metadata = {
   title: piloto

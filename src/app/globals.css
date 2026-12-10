@@ -1128,3 +1128,225 @@ html::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
     padding: 7px 10px;
   }
 }
+
+/* Importacao operacional de Seguranca */
+
+.seguranca-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+}
+
+.seguranca-cabecalho h2 {
+  margin-bottom: 8px;
+}
+
+.seguranca-modal {
+  width: min(760px, calc(100vw - 28px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px;
+  color: #eff7ff;
+  background: linear-gradient(145deg, #112e49, #081c30);
+  border: 1px solid #426984;
+  border-radius: 20px;
+  box-shadow: 0 24px 90px #0009;
+}
+
+.seguranca-modal::backdrop {
+  background: #020a14c9;
+  backdrop-filter: blur(3px);
+}
+
+.seguranca-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.seguranca-modal-header h2 {
+  font-size: 25px;
+  margin: 0 0 6px;
+}
+
+.seguranca-modal-header p {
+  margin: 0;
+}
+
+.seguranca-fechar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  background: #193a55;
+  border: 1px solid #426984;
+  border-radius: 9px;
+  color: #eff7ff;
+  font-size: 25px;
+}
+
+.seguranca-tipos,
+.seguranca-campos,
+.seguranca-numeros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.seguranca-tipo {
+  padding: 18px;
+  text-align: left;
+  background: #0a2036;
+  border: 1px solid #365b77;
+  border-radius: 12px;
+  color: #dfeffc;
+}
+
+.seguranca-tipo strong,
+.seguranca-tipo span {
+  display: block;
+}
+
+.seguranca-tipo span {
+  margin-top: 7px;
+  font-size: 12px;
+  color: #a6bfd3;
+}
+
+.seguranca-tipo.selecionado {
+  background: #133e5f;
+  border-color: #64cdfd;
+  box-shadow: inset 0 0 0 1px #64cdfd;
+}
+
+.seguranca-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  border: 1px dashed #6189a7;
+  background: #091f34;
+  border-radius: 14px;
+  padding: 24px 18px;
+  margin: 20px 0;
+  text-align: center;
+}
+
+.seguranca-upload span {
+  color: #9ebbd1;
+  font-size: 12px;
+}
+
+.seguranca-upload input {
+  color: #dceefe;
+  max-width: 100%;
+}
+
+.seguranca-upload input::file-selector-button {
+  padding: 10px 14px;
+  margin-right: 12px;
+  background: #174970;
+  color: #eff7ff;
+  border: 1px solid #5c91af;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.seguranca-previa {
+  padding: 20px;
+  background: #102d47;
+  border: 1px solid #365c79;
+  border-radius: 13px;
+  margin-top: 22px;
+}
+
+.seguranca-previa h3 {
+  margin-top: 0;
+}
+
+.seguranca-numeros > div {
+  padding: 16px;
+  border-radius: 10px;
+  background: #0a2136;
+  border: 1px solid #2c506d;
+}
+
+.seguranca-numeros span {
+  display: block;
+  color: #a9c7dc;
+  font-size: 12px;
+}
+
+.seguranca-numeros strong {
+  display: block;
+  font-size: 29px;
+  margin-top: 8px;
+}
+
+.seguranca-declaracao {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #e0eef9;
+  line-height: 1.6;
+  margin: 18px 0;
+}
+
+.seguranca-declaracao input {
+  margin-top: 4px;
+  accent-color: #59c9ff;
+}
+
+.seguranca-mensagem {
+  color: #ffd39a;
+  border: 1px solid #8f713f;
+  border-radius: 9px;
+  padding: 14px;
+  line-height: 1.6;
+  background: #49381d40;
+}
+
+.seguranca-rodape {
+  border-top: 1px solid #2d4f6b;
+  margin-top: 24px;
+  padding-top: 14px;
+  color: #9bb7cc;
+  font-size: 12px;
+}
+
+.seguranca-modal button:focus-visible,
+.seguranca-modal input:focus-visible,
+.seguranca-modal select:focus-visible {
+  outline: 2px solid #86d9ff;
+  outline-offset: 3px;
+}
+
+.seguranca-modal button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 620px) {
+  .seguranca-cabecalho {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .seguranca-modal {
+    padding: 18px;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .seguranca-campos,
+  .seguranca-tipos {
+    grid-template-columns: 1fr;
+  }
+
+  .seguranca-modal .linha-acoes > * {
+    flex: 1 1 100%;
+  }
+}

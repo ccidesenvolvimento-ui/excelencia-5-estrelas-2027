@@ -2,6 +2,11 @@
 
 const ExcelJS = require("exceljs");
 
+const {
+  validarEstruturaZipXlsx
+} = require("./validar-estrutura-zip-xlsx.cjs");
+
+
 const TIPOS = new Set([
   "produtividade",
   "dirigibilidade",
@@ -117,6 +122,7 @@ async function processarNotasXlsx(tipo, buffer) {
   const livro = new ExcelJS.Workbook();
 
   try {
+    validarEstruturaZipXlsx(buffer);
     await livro.xlsx.load(buffer);
   } catch {
     throw new Error("Não foi possível abrir a planilha XLSX.");

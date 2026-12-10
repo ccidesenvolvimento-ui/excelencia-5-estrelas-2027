@@ -609,7 +609,62 @@ async function conciliarSegurancaPiloto({
 
 }
 
+
+async function recuperarPreparacaoSegurancaPiloto({
+  env = process.env,
+  usuarioId,
+  preparacaoId
+}) {
+
+  exigirAmbiente(env);
+
+  if (
+    env.EXCELENCIA_SEGURANCA_CONFIRMACAO_ENABLED !== "true"
+    || !ID.test(preparacaoId)
+  ) {
+    throw new Error("Recuperacao de Seguranca bloqueada.");
+  }
+
+  return executarTransacaoPiloto({
+
+    env,
+
+    finalidade: "confirmacao",
+
+    usuarioId,
+
+    async executar(cliente) {
+
+      const resposta = await cliente.query(
+
+        `SELECT
+          excelencia_seguranca_privado_piloto.recuperar_preparacao(
+            $1::text
+          ) AS resultado`,
+
+        [preparacaoId]
+
+      );
+
+      const r = respostaUnica(resposta);
+
+      if (
+        r.identificador !== preparacaoId
+        || r.usuarioId !== usuarioId
+      ) {
+        throw new Error("Comprovante inconsistente.");
+      }
+
+      return r;
+
+    }
+
+  });
+
+}
+
 module.exports = {
+  recuperarPreparacaoSegurancaPiloto,
 
   prepararSegurancaPiloto,
 
