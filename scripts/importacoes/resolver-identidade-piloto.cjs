@@ -1,5 +1,10 @@
 "use strict";
 
+const {
+  limitarConcorrenciaPiloto
+} = require("./limitar-concorrencia-piloto.cjs");
+
+
 const { Client } = require("pg");
 const { isIPv4 } = require("node:net");
 
@@ -10,7 +15,7 @@ const PAPEL = "excelencia_identidade_resolvedor_piloto";
 const UUID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-async function resolverIdentidadePiloto({
+async function resolverIdentidadePilotoInterna({
   env = process.env,
   authUsuarioId,
 }) {
@@ -195,6 +200,19 @@ async function resolverIdentidadePiloto({
 
     await c.end().catch(() => {});
   }
+}
+
+
+async function resolverIdentidadePiloto(entrada) {
+
+  return limitarConcorrenciaPiloto(
+
+    "identidade",
+
+    () => resolverIdentidadePilotoInterna(entrada)
+
+  );
+
 }
 
 module.exports = {

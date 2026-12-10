@@ -1,5 +1,10 @@
 "use strict";
 
+const {
+  limitarConcorrenciaPiloto
+} = require("./limitar-concorrencia-piloto.cjs");
+
+
 const { Client } = require("pg");
 const { isIPv4 } = require("node:net");
 
@@ -13,7 +18,7 @@ const UUID =
 const LOGIN = "excelencia_leitor_login_piloto";
 const PAPEL = "excelencia_notas_leitor_piloto";
 
-async function executarLeituraPiloto({
+async function executarLeituraPilotoInterna({
   env = process.env,
   usuarioId,
   executar,
@@ -138,14 +143,44 @@ async function executarLeituraPiloto({
 
     ativo = true;
 
+    let filaConsultas = Promise.resolve();
+
     const cliente = criarClienteLeituraPiloto({
+
       query(sql, parametros) {
-        if (!ativo) throw new Error("Leitura encerrada.");
-        return c.query(sql, parametros);
+
+        if (!ativo) {
+          throw new Error("Leitura encerrada.");
+        }
+
+        const consulta = filaConsultas.then(
+          () => c.query(sql, parametros)
+        );
+
+        filaConsultas = consulta.then(
+          () => undefined,
+          () => undefined
+        );
+
+        return consulta;
+
       },
+
     });
 
-    const resultado = await executar(cliente);
+    let resultado;
+
+    try {
+
+      resultado = await executar(cliente);
+
+    } finally {
+
+      ativo = false;
+
+      await filaConsultas;
+
+    }
 
     ativo = false;
 
@@ -160,6 +195,19 @@ async function executarLeituraPiloto({
     }
     await c.end().catch(() => {});
   }
+}
+
+
+async function executarLeituraPiloto(entrada) {
+
+  return limitarConcorrenciaPiloto(
+
+    "leitura",
+
+    () => executarLeituraPilotoInterna(entrada)
+
+  );
+
 }
 
 module.exports = { executarLeituraPiloto };
