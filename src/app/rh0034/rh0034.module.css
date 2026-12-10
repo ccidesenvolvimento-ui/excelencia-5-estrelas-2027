@@ -267,3 +267,80 @@
     width: 100%;
   }
 }
+
+/* Modal operacional de importacao RH0034. */
+
+.cabecalhoOperacional {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.cabecalhoOperacional > div {
+  flex: 1 1 320px;
+}
+
+.cabecalhoOperacional > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex: 0 0 auto;
+}
+
+.modalImportacao {
+  width: min(800px, calc(100% - 32px));
+}
+
+.modalImportacao .modalCabecalho p {
+  margin: 8px 0 0;
+  color: #a9c6d9;
+  font-size: 13px;
+}
+
+.modalImportacao .zonaSoltar {
+  min-height: 220px;
+}
+
+.modalImportacao .notaPrivacidade {
+  margin-top: 18px;
+}
+
+.modalImportacao [role="status"] {
+  margin-top: 20px;
+}
+
+.modalImportacao [role="alert"] {
+  margin-top: 16px;
+  padding: 13px 15px;
+  border: 1px solid #98545d;
+  border-radius: 10px;
+  background: #493036;
+  color: #ffe0e2;
+}
+
+.modalImportacao :global(.painel) {
+  margin: 20px 0 0;
+  padding: 18px;
+}
+
+.modalImportacao h3 {
+  margin-top: 20px;
+}
+
+@media (max-width: 600px) {
+  .cabecalhoOperacional > button {
+    width: 100%;
+  }
+
+  .modalImportacao {
+    width: calc(100% - 20px);
+  }
+
+  .modalImportacao .zonaSoltar {
+    min-height: 210px;
+  }
+}

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import ConfirmacaoRh0034 from "./ConfirmacaoRh0034";
-import { BlocoTitulo } from "@/components/Elementos";
+import styles from "./rh0034.module.css";
 
 const LIMITE_BYTES = 15 * 1024 * 1024;
 const TIPO_XLSX =
@@ -49,8 +49,10 @@ type Resultado = {
 
 export default function PreviaRh0034({
   aoConfirmar,
+  aoFechar,
 }: {
   aoConfirmar: () => void;
+  aoFechar: () => void;
 }) {
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -60,6 +62,69 @@ export default function PreviaRh0034({
     useState(false);
 
   const travaAnalise = useRef(false);
+
+  const dialogo = useRef<HTMLDialogElement>(null);
+  const seletorArquivo = useRef<HTMLInputElement>(null);
+  const travaConfirmacao = useRef(false);
+  const [arrastando, setArrastando] = useState(false);
+
+  const ocupado = carregando || ocupadoConfirmacao;
+
+  useEffect(() => {
+    const elemento = dialogo.current;
+    if (!elemento) return;
+
+    const focoAnterior = document.activeElement;
+    const overflowAnterior = document.body.style.overflow;
+
+    elemento.showModal();
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      elemento.close();
+      document.body.style.overflow = overflowAnterior;
+
+      if (focoAnterior instanceof HTMLElement) {
+        focoAnterior.focus();
+      }
+    };
+  }, []);
+
+  function fechar() {
+    if (
+      ocupado ||
+      travaAnalise.current ||
+      travaConfirmacao.current
+    ) return;
+
+    aoFechar();
+  }
+
+  function selecionarArquivo(novo: File | null) {
+    if (
+      ocupado ||
+      travaAnalise.current ||
+      travaConfirmacao.current
+    ) return;
+
+    setResultado(null);
+    setErro("");
+
+    if (
+      novo &&
+      (
+        !novo.name.toLowerCase().endsWith(".xlsx") ||
+        novo.size === 0 ||
+        novo.size > LIMITE_BYTES
+      )
+    ) {
+      setArquivo(null);
+      setErro("Selecione um XLSX não vazio de até 15 MB.");
+      return;
+    }
+
+    setArquivo(novo);
+  }
 
   const confirmacaoDisponivel =
     process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_CONFIRMACAO_SEGURA_ENABLED === "true";
@@ -261,38 +326,166 @@ export default function PreviaRh0034({
   }
 
   return (
-    <section className="painel">
-      <BlocoTitulo
-        superior="RH0034 / ANÁLISE DE PLANILHA"
-        titulo="Prévia da importação"
-        descricao="Disponível apenas para administradores autorizados. A análise não grava dados."
-      />
-
-      <form onSubmit={analisar}>
-        <div className="campo">
-          <label htmlFor="rh0034-arquivo">
-            Relatório RH0034 (.xlsx)
-          </label>
-          <input
-            id="rh0034-arquivo"
-            type="file"
-            accept=".xlsx"
-            disabled={carregando || ocupadoConfirmacao}
-            onChange={evento => {
-              setArquivo(evento.target.files?.[0] ?? null);
-              setResultado(null);
-              setErro("");
-                                }}
-          />
+    <dialog
+      ref={dialogo}
+      className={`${styles.modalClassificacao} ${styles.modalImportacao}`}
+      aria-modal="true"
+      aria-labelledby="rh0034-modal-titulo"
+      onCancel={evento => {
+        evento.preventDefault();
+        fechar();
+      }}
+    >
+      <header className={styles.modalCabecalho}>
+        <div>
+          <span className={styles.modalIdentificacao}>
+            RH0034 / IMPORTAÇÃO CADASTRAL
+          </span>
+          <h2 id="rh0034-modal-titulo">
+            Importar RH0034
+          </h2>
+          <p>
+            Atualize o cadastro de colaboradores com a planilha RH0034.
+          </p>
         </div>
 
         <button
-          className="botao botao-secundario"
-          type="submit"
-          disabled={!arquivo || carregando || ocupadoConfirmacao}
+          type="button"
+          className={styles.modalFechar}
+          disabled={ocupado}
+          aria-label="Fechar importação"
+          onClick={fechar}
         >
-          {carregando ? "Analisando..." : "Analisar planilha"}
+          ×
         </button>
+      </header>
+
+      <form onSubmit={analisar}>
+
+        <input
+          ref={seletorArquivo}
+          id="rh0034-arquivo"
+          className={styles.inputArquivo}
+          type="file"
+          accept=".xlsx"
+          tabIndex={-1}
+          aria-label="Relatório RH0034 (.xlsx)"
+          disabled={ocupado}
+          onChange={evento => {
+            selecionarArquivo(
+              evento.target.files?.[0] ?? null
+            );
+            evento.target.value = "";
+          }}
+        />
+
+        <div
+          className={`${styles.zonaSoltar} ${
+            arrastando ? styles.arrastando : ""
+          }`}
+          onDragOver={evento => {
+            evento.preventDefault();
+            if (!ocupado) setArrastando(true);
+          }}
+          onDragLeave={() => setArrastando(false)}
+          onDrop={evento => {
+            evento.preventDefault();
+            setArrastando(false);
+
+            if (ocupado) return;
+
+            if (evento.dataTransfer.files.length !== 1) {
+              setErro("Selecione uma única planilha por vez.");
+              return;
+            }
+
+            selecionarArquivo(
+              evento.dataTransfer.files[0] ?? null
+            );
+          }}
+        >
+          <span className={styles.iconeArquivo}>
+            <svg
+              width="29"
+              height="29"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 16V3m-5 5 5-5 5 5"/>
+              <path d="M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>
+            </svg>
+          </span>
+
+          <strong>
+            Arraste sua planilha até aqui
+          </strong>
+
+          <span>
+            ou selecione o arquivo no seu computador
+          </span>
+
+          <button
+            type="button"
+            className="botao botao-secundario"
+            disabled={ocupado}
+            onClick={() => seletorArquivo.current?.click()}
+          >
+            Selecionar planilha
+          </button>
+
+          <span>Formato .xlsx · Até 15 MB</span>
+        </div>
+
+        {arquivo && (
+          <div className={styles.arquivoEscolhido}>
+            <span aria-hidden="true">▤</span>
+
+            <div>
+              <strong>{arquivo.name}</strong>
+              <small>
+                {(arquivo.size / 1024).toFixed(1)} KB
+              </small>
+            </div>
+
+            <button
+              type="button"
+              disabled={ocupado}
+              aria-label="Remover planilha selecionada"
+              onClick={() => selecionarArquivo(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        <p className={styles.notaPrivacidade}>
+          Nenhum dado será alterado antes da confirmação.
+          Operações disponíveis apenas para administradores autorizados.
+        </p>
+
+        <div className={styles.modalAcoes}>
+          <button
+            type="button"
+            className="botao botao-secundario"
+            disabled={ocupado}
+            onClick={fechar}
+          >
+            Cancelar
+          </button>
+
+          <button
+            className="botao"
+            type="submit"
+            disabled={!arquivo || ocupado}
+          >
+            {carregando ? "Analisando..." : "Analisar planilha"}
+          </button>
+        </div>
       </form>
 
       {erro && <p role="alert">{erro}</p>}
@@ -435,13 +628,16 @@ export default function PreviaRh0034({
           atualizacoes={resultado?.comparacao.atualizacoes ?? 0}
           inalterados={resultado?.comparacao.semAlteracoes ?? 0}
           analisando={carregando}
-          aoAlterarOcupacao={setOcupadoConfirmacao}
+          aoAlterarOcupacao={valor => {
+            travaConfirmacao.current = valor;
+            setOcupadoConfirmacao(valor);
+          }}
           aoConfirmar={() => {
             setResultado(null);
             aoConfirmar();
           }}
         />
       )}
-    </section>
+    </dialog>
   );
 }

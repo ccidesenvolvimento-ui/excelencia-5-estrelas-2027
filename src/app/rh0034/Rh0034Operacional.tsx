@@ -34,6 +34,56 @@ export default function Rh0034Operacional({
   const [filial, setFilial] = useState("");
   const [pagina, setPagina] = useState(1);
   const [revisao, setRevisao] = useState(0);
+  const [importacaoAberta, setImportacaoAberta] =
+    useState(false);
+
+  const [importacaoAutorizada, setImportacaoAutorizada] =
+    useState(false);
+
+  useEffect(() => {
+    const controlador = new AbortController();
+
+    async function consultarAutorizacao() {
+      try {
+        const resposta = await fetch(
+          "/api/auth/piloto/sessao",
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controlador.signal,
+          }
+        );
+
+        if (!resposta.ok) {
+          throw new Error("Sessão indisponível.");
+        }
+
+        const sessao = await resposta.json();
+
+        const autorizado =
+          sessao.autenticado === true &&
+          sessao.administrador === true &&
+          Array.isArray(sessao.permissoes) &&
+          sessao.permissoes.includes("RH0034:Visualizar") &&
+          sessao.permissoes.includes("importar:rh0034") &&
+          Array.isArray(sessao.filiais) &&
+          sessao.filiais.length > 0;
+
+        if (!controlador.signal.aborted) {
+          setImportacaoAutorizada(autorizado);
+        }
+      } catch {
+        if (!controlador.signal.aborted) {
+          setImportacaoAutorizada(false);
+        }
+      }
+    }
+
+    void consultarAutorizacao();
+
+    return () => controlador.abort();
+  }, []);
   const [classificacao, setClassificacao] =
     useState<Colaborador | null>(null);
 
@@ -187,11 +237,38 @@ export default function Rh0034Operacional({
 
   return (
     <main className="rh0034-fase6">
-      <Cabecalho
-        tag="CADASTRO CORPORATIVO / RH0034"
-        titulo="Colaboradores"
-        descricao="Consulta autenticada aos registros disponíveis nas filiais autorizadas para seu usuário."
-      />
+      <div className={styles.cabecalhoOperacional}>
+        <Cabecalho
+          tag="CADASTRO CORPORATIVO / RH0034"
+          titulo="Colaboradores"
+          descricao="Consulta autenticada aos registros disponíveis nas filiais autorizadas para seu usuário."
+        />
+
+        {importacaoAutorizada && (
+          <button
+            type="button"
+            className="botao"
+            disabled={carregando || !!erro || !!classificacao}
+            onClick={() => setImportacaoAberta(true)}
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 16V3m-5 5 5-5 5 5"/>
+              <path d="M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>
+            </svg>
+            Importar RH0034
+          </button>
+        )}
+      </div>
 
       <div className="mod-grid-estatisticas">
         <div className="mod-estatistica">
@@ -404,14 +481,18 @@ export default function Rh0034Operacional({
           }}
         />
       )}
-      <PreviaRh0034
-        aoConfirmar={() => {
-          setPagina(1);
-          setBusca("");
-          setFilial("");
-          setRevisao(valor => valor + 1);
-        }}
-      />
+      {importacaoAutorizada && importacaoAberta && (
+        <PreviaRh0034
+          aoFechar={() => setImportacaoAberta(false)}
+          aoConfirmar={() => {
+            setSucesso("Importação RH0034 confirmada com sucesso.");
+            setPagina(1);
+            setBusca("");
+            setFilial("");
+            setRevisao(valor => valor + 1);
+          }}
+        />
+      )}
     </main>
   );
 }
