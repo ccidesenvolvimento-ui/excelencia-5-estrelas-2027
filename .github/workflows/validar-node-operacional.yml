@@ -94,6 +94,11 @@ jobs:
           node scripts/testar-contrato-confirmacao-interface.cjs
           node scripts/testar-isolamento-confirmacao-interface.cjs
           node scripts/testar-conciliacao-seguranca.cjs
+          node scripts/testar-processamento-xlsx-seguranca.cjs
+          node scripts/testar-fechamento-seguranca.cjs
+          FIXTURES_SEGURANCA="$(mktemp -d)"
+          node scripts/fixtures/gerar-fixtures-seguranca.cjs "$FIXTURES_SEGURANCA"
+          node scripts/testar-vinculo-preparacao-seguranca.cjs "$FIXTURES_SEGURANCA"
           node scripts/testar-leitura-ranking-efetivo.cjs
           node scripts/testar-rh-temporal.cjs
           node scripts/testar-vinculo-preparacao-rh0034.cjs
