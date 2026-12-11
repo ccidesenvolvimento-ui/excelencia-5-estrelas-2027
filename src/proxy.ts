@@ -271,7 +271,17 @@ async function proxyPiloto(request: NextRequest) {
     caminho === "/api/corporativo/colaboradores" &&
     metodo === "GET";
 
+  // Gestao administrativa: encaminhar somente os metodos
+  // auditados. O handler revalida sessao, perfil, filial,
+  // permissoes, origem nas escritas e flags de criacao.
+  const rotaUsuariosPermitida =
+    process.env.EXCELENCIA_USUARIOS_HTTP_ENABLED === "true" &&
+    process.env.EXCELENCIA_USUARIOS_PG_ENABLED === "true" &&
+    caminho === "/api/administracao/usuarios" &&
+    (metodo === "GET" || metodo === "POST");
+
   if (
+    rotaUsuariosPermitida ||
     rotaOperacionalRh0034Permitida ||
     rotaClassificacaoRh0034Permitida ||
     rotaPersistenciaClassificacaoPermitida ||
