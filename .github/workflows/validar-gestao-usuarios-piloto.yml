@@ -1,0 +1,119 @@
+name: Validar gestao de usuarios piloto
+
+on:
+  push:
+    branches:
+      - feat/gestao-usuarios-piloto-20261211
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gestao-usuarios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validar-gestao:
+    if: github.ref == 'refs/heads/feat/gestao-usuarios-piloto-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      EXCELENCIA_USUARIOS_HTTP_ENABLED: "false"
+      EXCELENCIA_USUARIOS_PG_ENABLED: "false"
+      EXCELENCIA_USUARIOS_CRIACAO_ENABLED: "false"
+      EXCELENCIA_USUARIOS_AUTH_ENABLED: "false"
+      EXCELENCIA_RANKING_EXPORTACAO_ENABLED: "false"
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Validar TypeScript
+        run: npm run typecheck
+
+      - name: Executar regressao completa
+        run: npm run test:rules
+
+      - name: Testar gestao de usuarios
+        run: |
+          node --test \
+            scripts/usuarios/coordenador-usuarios-piloto.test.cjs
+
+      - name: Compilar candidato sem credenciais
+        env:
+          NEXT_PUBLIC_EXCELENCIA_CONFIRMACAO_PILOTO_ENABLED: "true"
+          NEXT_PUBLIC_EXCELENCIA_INDICADORES_ENABLED: "true"
+          NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED: "true"
+          NEXT_PUBLIC_EXCELENCIA_RANKING_EFETIVO_ENABLED: "true"
+          NEXT_PUBLIC_EXCELENCIA_RH0034_CONFIRMACAO_SEGURA_ENABLED: "true"
+          NEXT_PUBLIC_EXCELENCIA_RH0034_PILOTO_ENABLED: "true"
+          NEXT_PUBLIC_EXCELENCIA_SEGURANCA_ENABLED: "true"
+        run: npm run build
+
+      - name: Conferir rotas compiladas
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -s .next/BUILD_ID
+
+          node <<'JS'
+          const fs = require("node:fs");
+          const assert = require("node:assert/strict");
+
+          const manifesto = JSON.parse(
+            fs.readFileSync(
+              ".next/server/app-paths-manifest.json",
+              "utf8"
+            )
+          );
+
+          const rotas = [
+            "/api/administracao/usuarios/route",
+            "/api/auth/piloto/login/route",
+            "/api/auth/piloto/sessao/route",
+            "/api/auth/piloto/logout/route",
+            "/api/ranking-efetivo/route",
+            "/login/page",
+            "/configuracoes/page",
+            "/usuarios/page",
+            "/visao-geral/page",
+            "/ranking/page",
+            "/relatorios/page",
+            "/importacoes/page",
+            "/rh0034/page",
+            "/pendencias/page",
+            "/ajustes-notas/page",
+            "/diagnostico/page",
+            "/motorista/page"
+          ];
+
+          for (const rota of rotas) {
+            assert.ok(manifesto[rota], rota);
+
+            assert.ok(
+              fs.existsSync(
+                ".next/server/" + manifesto[rota]
+              ),
+              rota
+            );
+
+            console.log("ROTA OK:", rota);
+          }
+
+          console.log("17 rotas confirmadas.");
+          JS
