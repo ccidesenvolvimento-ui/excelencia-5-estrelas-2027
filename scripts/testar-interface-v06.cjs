@@ -8,6 +8,7 @@ const menu = read('src/components/Navegacao.tsx');
 const ranking = read('src/app/ranking/page.tsx');
 const pdf = read('src/lib/relatorio-ranking-pdf.ts');
 const config = read('src/app/configuracoes/page.tsx');
+const usuarios = read('src/app/configuracoes/UsuariosOperacionais.tsx');
 const css = read('src/app/modulos.css');
 const pendencias = read('src/app/pendencias/page.tsx');
 const exportadorPendencias = read('src/lib/exportar-pendencias-xlsx.ts');
@@ -25,8 +26,59 @@ const resultados = [
  ['Relatório do Ranking oferece CSV e PDF direto', ranking.includes('Exportar CSV') && ranking.includes('Baixar PDF') && !ranking.includes('window.print()')],
  ['PDF direto sem contadores desnecessários', !pdf.includes('PARTICIPANTES') && !pdf.includes('ELEGÍVEIS')],
  ['PDF divide Top 20 em páginas de 10 posições', pdf.includes('Math.ceil(dados.registros.length / 10)')],
- ['Configurações incluem usuários e permissões', config.includes('Usuários e acessos') && config.includes('PERMISSÕES POR ABA E OPERAÇÃO')],
- ['Configurações simulam acesso por filial', config.includes('FILIAIS PERMITIDAS') && config.includes('localStorage')],
+ ['Configurações integram usuários e permissões operacionais',
+    config.includes('Usuários e acessos') &&
+    config.includes('import UsuariosOperacionais from "./UsuariosOperacionais"') &&
+    config.includes('{aba==="usuarios"&&<UsuariosOperacionais/>}') &&
+    usuarios.includes('usuario.permissoes.map') &&
+    usuarios.includes('dados?.permissoesDisponiveis.map')
+ ],
+ ['Gestão operacional utiliza filiais autorizadas pelo servidor',
+    usuarios.includes('const API = "/api/administracao/usuarios"') &&
+    usuarios.includes('dados?.filiais.map') &&
+    usuarios.includes('filiais.includes(f.id)') &&
+    usuarios.includes('setFiliais(a=>alternar(a,f.id))') &&
+    !usuarios.includes('localStorage')
+ ],
+ ['Consulta operacional utiliza sessão e API administrativa',
+    usuarios.includes('await fetch(API,{') &&
+    usuarios.includes('credentials:"same-origin"') &&
+    usuarios.includes('cache:"no-store"') &&
+    usuarios.includes('Array.isArray(d.usuarios)') &&
+    usuarios.includes('Array.isArray(d.filiais)') &&
+    usuarios.includes('Array.isArray(d.permissoesDisponiveis)')
+ ],
+ ['Cadastro utiliza POST com identidade e escopo autorizado',
+    usuarios.includes('method:"POST"') &&
+    usuarios.includes('nome,email,senha,filiais,permissoes') &&
+    usuarios.includes('resposta.status===201') &&
+    usuarios.includes('r.criado===true')
+ ],
+ ['Cadastro respeita autorização e bloqueios de envio',
+    usuarios.includes('dados?.podeCriar===true') &&
+    usuarios.includes('!enviando && !bloqueado') &&
+    usuarios.includes('if(!podeEnviar || envio.current) return') &&
+    usuarios.includes('disabled={!podeEnviar}')
+ ],
+ ['Senha inicial possui proteção na interface',
+    usuarios.includes('type="password"') &&
+    usuarios.includes('autoComplete="new-password"') &&
+    usuarios.includes('senha.length<12') &&
+    usuarios.includes('new TextEncoder().encode(senha).length>72') &&
+    usuarios.includes('setSenha("")')
+ ],
+ ['Resultado incerto bloqueia repetição do cadastro',
+    usuarios.includes('resposta.status>=500') &&
+    usuarios.includes('resposta.status===409') &&
+    usuarios.includes('resposta.status===422') &&
+    usuarios.includes('setBloqueado(true)') &&
+    usuarios.includes('Não repita antes da conferência administrativa')
+ ],
+ ['Permissões existentes permanecem somente para leitura',
+    usuarios.includes('usuario.permissoes.map') &&
+    usuarios.includes('checked readOnly disabled') &&
+    usuarios.includes('Edição de acessos ainda não habilitada.')
+ ],
  ['Importações preservam os seis modelos', importacoes.includes('modelos.map')],
  ['Pendências exportam lista filtrada em XLSX',
     pendencias.includes('const linhas: LinhaPendenciaExcel[] = faltantes.map') &&

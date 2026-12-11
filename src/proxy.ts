@@ -368,6 +368,30 @@ async function proxyPiloto(request: NextRequest) {
     // Uma flag ausente nunca deve habilitar dados demo.
 
     const paginasOperacionais: Record<string, boolean> = {
+
+      "/pendencias":
+        contexto.administrador === true,
+
+      "/ajustes-notas":
+        contexto.administrador === true,
+
+      "/configuracoes":
+        contexto.administrador === true,
+
+      "/usuarios":
+        contexto.administrador === true,
+
+      "/diagnostico":
+        contexto.administrador === true,
+
+      "/motorista":
+        contexto.administrador === true,
+
+      "/relatorios":
+        process.env.EXCELENCIA_RANKING_PREVIA_ENABLED === "true" &&
+        process.env.EXCELENCIA_RANKING_PG_PILOTO_ENABLED === "true",
+
+
       "/rh0034":
         process.env.EXCELENCIA_RH0034_HTTP_PILOTO_ENABLED === "true" &&
         contexto.administrador === true,

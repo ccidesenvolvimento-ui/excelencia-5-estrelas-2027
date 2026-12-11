@@ -1,5 +1,7 @@
 "use client";
 
+import { consultarSessaoPiloto, bloquearConsultasSessaoPiloto, liberarConsultasSessaoPiloto } from "@/lib/sessao-piloto-cliente";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -18,6 +20,13 @@ const itens: ItemMenu[] = [
   { url: "/motorista", titulo: "Portal do motorista", icone: "rh" },
 ];
 const permissoesPiloto: Record<string, string> = {
+  "/pendencias": "Pendências:Visualizar",
+  "/ajustes-notas": "Ranking e relatórios:Editar",
+  "/configuracoes": "Configurações:Visualizar",
+  "/usuarios": "Configurações:Visualizar",
+  "/diagnostico": "Configurações:Visualizar",
+  "/motorista": "Configurações:Visualizar",
+
   ...(process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_PILOTO_ENABLED === "true"
     ? { "/rh0034": "RH0034:Visualizar" }
     : {}),
@@ -30,6 +39,7 @@ type SessaoNavegacao = {
   caminho: string;
   nome: string;
   permissoes: string[];
+  administrador: boolean;
 };
 
 const CHAVE_MENU = "excelencia-5-estrelas-sidebar-modo-v05";
@@ -90,12 +100,24 @@ export function Navegacao({
     useState(false);
 
   const sessaoAtual =
-    sessao?.caminho === caminho ? sessao : null;
+    paginaEntrada ? null : sessao;
 
   const itensDisponiveis = piloto
     ? itens.filter(item =>
         sessaoAtual !== null &&
         Object.hasOwn(permissoesPiloto, item.url) &&
+        (
+          ![
+            "/rh0034",
+            "/pendencias",
+            "/ajustes-notas",
+            "/configuracoes",
+            "/usuarios",
+            "/diagnostico",
+            "/motorista"
+          ].includes(item.url) ||
+          sessaoAtual.administrador === true
+        ) &&
         sessaoAtual.permissoes.includes(
           permissoesPiloto[item.url]
         )
@@ -104,7 +126,14 @@ export function Navegacao({
 
   useEffect(() => {
 
-    if (!piloto || paginaEntrada) return;
+    if (!piloto) return;
+
+    if (paginaEntrada) {
+      liberarConsultasSessaoPiloto();
+      setSessao(null);
+      setFalhaSessao("");
+      return;
+    }
 
     const controller = new AbortController();
 
@@ -115,25 +144,18 @@ export function Navegacao({
       30000
     );
 
-    setSessao(null);
     setFalhaSessao("");
 
     void (async () => {
 
       try {
 
-        const resposta = await fetch(
-          "/api/auth/piloto/sessao",
-          {
-            credentials: "same-origin",
-            cache: "no-store",
-            signal: controller.signal,
-          }
-        );
+        const resposta = await consultarSessaoPiloto(controller.signal);
 
         if (!ativo) return;
 
         if (resposta.status === 401) {
+          setSessao(null);
           window.location.replace(`${base}/login`);
           return;
         }
@@ -161,6 +183,7 @@ export function Navegacao({
             caminho,
             nome: dados.nome,
             permissoes: dados.permissoes,
+            administrador: dados.administrador === true,
           });
         }
 
@@ -191,6 +214,7 @@ export function Navegacao({
 
     if (!piloto || saindo) return;
 
+    bloquearConsultasSessaoPiloto();
     setSaindo(true);
     setFalhaSessao("");
 
@@ -299,7 +323,7 @@ export function Navegacao({
     >
       <div className="branding">
         <div className="branding-top">
-          <Link href={piloto ? (itensDisponiveis[0]?.url ?? "/login") : "/visao-geral"} className="branding-home" aria-label={piloto ? "Página inicial autorizada" : "Ir para Visão geral"} onClick={() => { setMobileAberto(false); if (flutuante) setExpansaoTemporaria(false); }}>
+          <Link prefetch={piloto ? false : undefined} href={piloto ? (itensDisponiveis[0]?.url ?? "/login") : "/visao-geral"} className="branding-home" aria-label={piloto ? "Página inicial autorizada" : "Ir para Visão geral"} onClick={() => { setMobileAberto(false); if (flutuante) setExpansaoTemporaria(false); }}>
             <img className="branding-imagem" src={`${base}/marca-programa.png`} alt="Programa Excelência 5 Estrelas" />
             <span className="branding-marca-mini"><img className="estrela-oficial-mini" src={`${base}/estrela-oficial-5-estrelas.png`} alt="Símbolo oficial do Programa 5 Estrelas" /></span>
           </Link>
@@ -325,6 +349,7 @@ export function Navegacao({
         {itensDisponiveis.map(item => <Link
           key={item.url}
           href={item.url}
+          prefetch={piloto ? false : undefined}
           aria-label={item.titulo}
           aria-current={caminho === item.url ? "page" : undefined}
           className={[caminho === item.url ? "ativo" : "",item.url==="/ajustes-notas" ? "menu-ajustes-notas" : ""].filter(Boolean).join(" ")}
@@ -336,7 +361,17 @@ export function Navegacao({
           }}
         >
           <span className="menu-icone"><IconeSistema nome={item.icone} tamanho={20}/></span>
-          <span className="menu-rotulo">{item.titulo}</span>
+          <span className="menu-rotulo">{item.titulo}{
+      piloto && [
+        "/pendencias",
+        "/ajustes-notas",
+        "/configuracoes",
+        "/diagnostico",
+        "/motorista"
+      ].includes(item.url)
+        ? " · Prévia"
+        : ""
+    }</span>
         </Link>)}
       </nav>
       <div className="sidebar-rodape">
@@ -387,7 +422,7 @@ export function Navegacao({
           <div className="bloco-info" role="alert">
             {falhaSessao}
           </div>
-        ) : sessaoAtual && !saindo ? children : (
+        ) : sessaoAtual && !saindo && sessaoAtual.caminho === caminho ? children : (
           <div className="bloco-info" role="status">
             Verificando sessão...
           </div>
