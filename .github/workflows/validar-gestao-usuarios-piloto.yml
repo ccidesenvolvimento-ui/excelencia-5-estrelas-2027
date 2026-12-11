@@ -58,6 +58,9 @@ jobs:
           node --test \
             scripts/usuarios/proxy-usuarios-piloto.test.cjs
 
+      - name: Validar redirecionamento do login
+        run: node --test scripts/usuarios/redirecionamento-login-piloto.test.cjs
+
       - name: Compilar candidato sem credenciais
         env:
           NEXT_PUBLIC_EXCELENCIA_CONFIRMACAO_PILOTO_ENABLED: "true"

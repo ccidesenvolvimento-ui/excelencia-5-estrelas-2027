@@ -45,17 +45,40 @@ export function FormularioLoginSupabase() {
   const [verificando, setVerificando] = useState(piloto);
 
   const destinos = [
+    ["Visão geral:Visualizar", "/visao-geral", "Acessar visão geral"],
+    ["Ranking e relatórios:Visualizar", "/ranking", "Acessar ranking"],
+    ["Importações:Visualizar", "/importacoes", "Acessar importações"],
     ...(process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_PILOTO_ENABLED === "true"
       ? [["RH0034:Visualizar", "/rh0034", "Acessar colaboradores"]]
       : []),
-    ["Importações:Visualizar", "/importacoes", "Acessar importações"],
-    ["Visão geral:Visualizar", "/visao-geral", "Acessar visão geral"],
-    ["Ranking e relatórios:Visualizar", "/ranking", "Acessar ranking"],
   ];
 
   const destino = destinos.find(
     ([permissao]) => permissoes.includes(permissao)
   );
+
+  const rotaAutorizada = destino?.[1];
+
+  // Redirecionar somente apos a confirmacao da identidade
+  // e das permissoes retornadas pelo servidor.
+  useEffect(() => {
+    if (
+      !piloto ||
+      verificando ||
+      ocupado ||
+      !usuario ||
+      !rotaAutorizada
+    ) {
+      return;
+    }
+
+    window.location.replace(rotaAutorizada);
+  }, [
+    verificando,
+    ocupado,
+    usuario,
+    rotaAutorizada,
+  ]);
 
   useEffect(() => {
 
@@ -364,9 +387,14 @@ export function FormularioLoginSupabase() {
 
       {piloto && (
         destino ? (
-          <a href={destino[1]} className={styles.loginButton}>
-            {destino[2]} <SetaEntrada />
-          </a>
+          <>
+            <p className={styles.loginNotice} role="status">
+              Redirecionando para sua área autorizada...
+            </p>
+            <a href={destino[1]} className={styles.loginButton}>
+              {destino[2]} <SetaEntrada />
+            </a>
+          </>
         ) : (
           <p className={styles.loginNotice}>
             Sua sessão está autenticada, mas ainda não há áreas liberadas para sua conta.
