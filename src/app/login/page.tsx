@@ -24,7 +24,7 @@ export default function LoginCorporativo() {
           <p className={styles.panelIntro}>O próximo passo para acompanhar a excelência do nosso time.</p>
           <FormularioLoginSupabase />
           {!piloto && <><div className={styles.demo}><span className={styles.demoTag}>AMBIENTE DEMONSTRATIVO</span><p>Conheça a plataforma com dados fictícios, sem acesso a informações corporativas.</p><Link href="/visao-geral" className={styles.demoButton}>Explorar demonstração <SetaEntrada /></Link></div>
-          <p className={styles.driverLink}>É motorista? <Link href="/motorista">Acesse sua área →</Link></p></>}
+          </>}
         </section>
       </main>
       <RodapeEntrada />

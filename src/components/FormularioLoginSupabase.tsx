@@ -59,6 +59,14 @@ export function FormularioLoginSupabase() {
 
   const rotaAutorizada = destino?.[1];
 
+  // Manter o formulario durante a transicao.
+  const redirecionando = Boolean(
+    piloto && usuario && rotaAutorizada
+  );
+
+  const entradaBloqueada =
+    ocupado || redirecionando;
+
   // Redirecionar somente apos a confirmacao da identidade
   // e das permissoes retornadas pelo servidor.
   useEffect(() => {
@@ -165,7 +173,11 @@ export function FormularioLoginSupabase() {
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (!habilitado || ocupado || verificando) return;
+    if (
+      !habilitado ||
+      entradaBloqueada ||
+      verificando
+    ) return;
 
     if (piloto) {
 
@@ -376,7 +388,7 @@ export function FormularioLoginSupabase() {
     </>;
   }
 
-  if (usuario) {
+  if (usuario && !redirecionando) {
     return <>
       <div className={styles.availability}><span className={styles.statusDot}/><span>Identidade autenticada</span></div>
       <p className={styles.loginNotice}>
@@ -386,20 +398,9 @@ export function FormularioLoginSupabase() {
       </p>
 
       {piloto && (
-        destino ? (
-          <>
-            <p className={styles.loginNotice} role="status">
-              Redirecionando para sua área autorizada...
-            </p>
-            <a href={destino[1]} className={styles.loginButton}>
-              {destino[2]} <SetaEntrada />
-            </a>
-          </>
-        ) : (
-          <p className={styles.loginNotice}>
-            Sua sessão está autenticada, mas ainda não há áreas liberadas para sua conta.
-          </p>
-        )
+        <p className={styles.loginNotice}>
+          Sua sessão está autenticada, mas ainda não há áreas liberadas para sua conta.
+        </p>
       )}
       <button type="button" className={styles.loginButton} disabled={ocupado} onClick={() => void sair()}>
         {ocupado ? "Encerrando sessão..." : "Sair da sessão"} <SetaEntrada />
@@ -412,16 +413,42 @@ export function FormularioLoginSupabase() {
     <div className={styles.availability} id="estado-acesso"><span className={styles.statusDot}/><span>{piloto ? "Autenticação segura — Piloto" : "Autenticação Supabase — Testes"}</span></div>
     <form className={styles.fields} onSubmit={enviar} aria-describedby="estado-acesso aviso-login">
       <label htmlFor="email-corporativo">E-mail corporativo</label>
-      <input id="email-corporativo" type="email" placeholder="seu.nome@empresa.com.br" autoComplete="username" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />
+      <input id="email-corporativo" type="email" placeholder="seu.nome@empresa.com.br" autoComplete="username" required maxLength={254} value={email}
+          disabled={entradaBloqueada}
+          onChange={e => setEmail(e.target.value)} />
       <label htmlFor="senha-corporativa">Senha</label>
-      <input id="senha-corporativa" type="password" placeholder="Sua senha corporativa" autoComplete="current-password" required maxLength={1024} value={senha} onChange={e => setSenha(e.target.value)} />
-      <button type="submit" disabled={ocupado} className={styles.loginButton}>{ocupado ? "Validando..." : piloto ? "Entrar" : "Entrar (teste)"} <SetaEntrada /></button>
+      <input id="senha-corporativa" type="password" placeholder="Sua senha corporativa" autoComplete="current-password" required maxLength={1024} value={senha}
+          disabled={entradaBloqueada}
+          onChange={e => setSenha(e.target.value)} />
+      <button
+        type="submit"
+        disabled={entradaBloqueada}
+        aria-busy={entradaBloqueada}
+        className={styles.loginButton}
+      >
+        {redirecionando
+          ? "Entrando..."
+          : ocupado
+            ? "Validando..."
+            : piloto
+              ? "Entrar"
+              : "Entrar (teste)"}
+        <SetaEntrada />
+      </button>
     </form>
     <p id="aviso-login" className={styles.loginNotice}>
       {piloto
         ? "Ambiente de homologação. Acesso restrito às contas autorizadas pela equipe."
         : "Acesso temporário para contas previamente criadas pela equipe. Ainda não é possível consultar dados reais."}
     </p>
-    <p className={styles.loginNotice} role="status" aria-live="polite">{mensagem}</p>
+    <p
+      className={styles.loginNotice}
+      role="status"
+      aria-live="polite"
+    >
+      {redirecionando
+        ? "Aguarde, estamos acessando sua área."
+        : mensagem}
+    </p>
   </>;
 }

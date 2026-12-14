@@ -142,6 +142,23 @@ async function proxyPiloto(request: NextRequest) {
     );
   }
 
+  // Modulos retirados da navegacao operacional.
+  // Bloquear tambem subrotas e recursos do antigo portal.
+  const caminhoNormalizado =
+    caminho.replace(/[/]+$/, "") || "/";
+
+  if (
+    caminhoNormalizado === "/motorista" ||
+    caminhoNormalizado.startsWith("/motorista/") ||
+    caminhoNormalizado === "/diagnostico" ||
+    caminhoNormalizado.startsWith("/diagnostico/")
+  ) {
+    return acessoCorporativoNegado(
+      request,
+      "Área descontinuada no ambiente piloto."
+    );
+  }
+
   // Excecoes restritas aos handlers auditados.
   // Login e logout validam a origem no proprio handler.
   // Sessao verifica o token remotamente.
@@ -389,12 +406,6 @@ async function proxyPiloto(request: NextRequest) {
         contexto.administrador === true,
 
       "/usuarios":
-        contexto.administrador === true,
-
-      "/diagnostico":
-        contexto.administrador === true,
-
-      "/motorista":
         contexto.administrador === true,
 
       "/relatorios":

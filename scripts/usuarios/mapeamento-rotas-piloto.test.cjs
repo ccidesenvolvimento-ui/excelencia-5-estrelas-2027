@@ -42,8 +42,6 @@ const esperadas = {
   "/rh0034": "RH0034:Visualizar",
   "/ajustes-notas": "Ranking e relatórios:Editar",
   "/configuracoes": "Configurações:Visualizar",
-  "/diagnostico": "Configurações:Visualizar",
-  "/motorista": "Configurações:Visualizar",
   "/painel": "Visão geral:Visualizar",
   "/relatorios": "Ranking e relatórios:Visualizar",
   "/usuarios": "Configurações:Visualizar"
@@ -65,6 +63,13 @@ for (const [rota, esperado] of Object.entries(esperadas)) {
 
 for (const rota of [
   "/rota-desconhecida",
+  "/motorista",
+  "/motorista/",
+  "/motorista/sw.js",
+  "/motorista/manifest.webmanifest",
+  "/diagnostico",
+  "/diagnostico/",
+  "/diagnostico/testes",
   "/motoristas",
   "/ajustes-notas-invalido",
   "/api/ajustes-notas",

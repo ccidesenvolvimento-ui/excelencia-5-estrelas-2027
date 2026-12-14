@@ -22,9 +22,7 @@ export const PERMISSOES_ROTAS = {
 
   "/configuracoes": "Configurações:Visualizar",
   "/usuarios": "Configurações:Visualizar",
-  "/diagnostico": "Configurações:Visualizar",
   "/ajustes-notas": "Ranking e relatórios:Editar",
-  "/motorista": "Configurações:Visualizar",
 } as const;
 
 export type RotaCorporativa =

@@ -16,16 +16,12 @@ const itens: ItemMenu[] = [
   { url: "/rh0034", titulo: "Cadastro RH0034", icone: "rh" },
   { url: "/ajustes-notas", titulo: "Ajustes de notas", icone: "ajustes-notas" },
   { url: "/configuracoes", titulo: "Configurações", icone: "configuracoes" },
-  { url: "/diagnostico", titulo: "Testes e erros", icone: "diagnostico" },
-  { url: "/motorista", titulo: "Portal do motorista", icone: "rh" },
 ];
 const permissoesPiloto: Record<string, string> = {
   "/pendencias": "Pendências:Visualizar",
   "/ajustes-notas": "Ranking e relatórios:Editar",
   "/configuracoes": "Configurações:Visualizar",
   "/usuarios": "Configurações:Visualizar",
-  "/diagnostico": "Configurações:Visualizar",
-  "/motorista": "Configurações:Visualizar",
 
   ...(process.env.NEXT_PUBLIC_EXCELENCIA_RH0034_PILOTO_ENABLED === "true"
     ? { "/rh0034": "RH0034:Visualizar" }
@@ -112,9 +108,7 @@ export function Navegacao({
             "/pendencias",
             "/ajustes-notas",
             "/configuracoes",
-            "/usuarios",
-            "/diagnostico",
-            "/motorista"
+            "/usuarios"
           ].includes(item.url) ||
           sessaoAtual.administrador === true
         ) &&
@@ -364,10 +358,7 @@ export function Navegacao({
           <span className="menu-rotulo">{item.titulo}{
       piloto && [
         "/pendencias",
-        "/ajustes-notas",
-        "/configuracoes",
-        "/diagnostico",
-        "/motorista"
+        "/ajustes-notas"
       ].includes(item.url)
         ? " · Prévia"
         : ""

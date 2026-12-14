@@ -1,0 +1,43 @@
+name: Validar refinamento da navegacao
+
+on:
+  push:
+    branches:
+      - "feat/refinamento-navegacao-*"
+  pull_request:
+    paths:
+      - "src/components/Navegacao.tsx"
+      - "src/components/FormularioLoginSupabase.tsx"
+      - "src/app/configuracoes/**"
+      - "src/app/login/**"
+      - "src/app/page.tsx"
+      - "src/lib/permissoes-rotas.ts"
+      - "src/proxy.ts"
+      - "scripts/usuarios/**"
+      - ".github/workflows/validar-refinamento-navegacao.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regressao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Testar login, permissoes e navegacao
+        run: |
+          node --test \
+            scripts/usuarios/redirecionamento-login-piloto.test.cjs \
+            scripts/usuarios/mapeamento-rotas-piloto.test.cjs \
+            scripts/usuarios/refinamento-navegacao.test.cjs

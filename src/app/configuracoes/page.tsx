@@ -6,7 +6,7 @@ import {useMemo,useState,useSyncExternalStore,type SetStateAction} from "react";
 import {AvisoDemo,Cabecalho,BlocoTitulo} from "@/components/Elementos";
 import {categorias,estrelas,pesos,rotulos,pessoas} from "@/lib/dados-demo";
 
-type Aba="regras"|"usuarios"|"seguranca";
+type Aba="regras"|"usuarios"|"seguranca"|"diagnostico";
 type Perfil="Administrador"|"Analista"|"Consulta";
 type UsuarioDemo={id:string;nome:string;perfil:Perfil;filiais:string[];permissoes:string[];ativo:boolean};
 const OPERACOES=["Visualizar", "Importar", "Editar", "Exportar"];
@@ -15,7 +15,7 @@ const FILIAIS=[...new Set(pessoas.map(p=>p.filial))].sort((a,b)=>a.localeCompare
 const ADMINS:UsuarioDemo[]=Array.from({length:3},(_,i)=>({id:`admin-${i+1}`,nome:`Administrador ${String(i+1).padStart(2,"0")}`,perfil:"Administrador",filiais:["Todas"],permissoes:[],ativo:true}));
 const INICIAIS:UsuarioDemo[]=[...ADMINS,{id:"consulta-001",nome:"Usuário demonstração",perfil:"Consulta",filiais:["Lavras"],permissoes:["Visão geral:Visualizar","Ranking e relatórios:Visualizar"],ativo:true}];
 const STORAGE="excelencia-5-estrelas-usuarios-demo-v06";
-const abas:{id:Aba;nome:string}[]=[{id:"regras",nome:"Regras e ciclos"},{id:"usuarios",nome:"Usuários e acessos"},{id:"seguranca",nome:"Segurança e auditoria"}];
+const abas:{id:Aba;nome:string}[]=[{id:"regras",nome:"Regras e ciclos"},{id:"usuarios",nome:"Usuários e acessos"},{id:"seguranca",nome:"Segurança e auditoria"},{id:"diagnostico",nome:"Diagnóstico do sistema"}];
 
 const EVENTO_USUARIOS = "excelencia-usuarios-demo-alterados";
 const EVENTO_ABA = "excelencia-configuracoes-aba-alterada";
@@ -57,6 +57,7 @@ function validarUsuarios(texto: string | null): UsuarioDemo[] {
 function lerAba(): Aba {
   if (window.location.hash === "#usuarios") return "usuarios";
   if (window.location.hash === "#seguranca") return "seguranca";
+  if (window.location.hash === "#diagnostico") return "diagnostico";
   return "regras";
 }
 
@@ -122,5 +123,23 @@ export default function Configuracoes(){
  </>}
  {aba==="usuarios"&&<UsuariosOperacionais/>}
  {aba==="seguranca"&&<><section className="painel"><BlocoTitulo superior="SEGURANÇA CORPORATIVA" titulo="Requisitos antes de habilitar dados reais" descricao="A demonstração é pública, portanto não deve possuir dados pessoais, chaves privadas ou endpoints de edição reais."/><ol className="passos"><li>Autenticação corporativa segura (Supabase Auth ou provedor aprovado).</li><li>Row Level Security por usuário, filial e operação.</li><li>Backend autenticado para importação e validação integral das planilhas.</li><li>Auditoria imutável de alterações e fechamento da competência.</li><li>Exportações protegidas pelas mesmas regras do banco de dados.</li></ol></section><section className="painel"><BlocoTitulo superior="AUDITORIA" titulo="Registro de alterações — estrutura prevista"/><div className="tabela-scroll"><table className="tabela"><thead><tr><th>Data e hora</th><th>Responsável</th><th>Tipo de alteração</th><th>Antes / Depois</th></tr></thead><tbody><tr><td colSpan={4} className="mod-vazio">Sem registros: não existe auditoria conectada nesta demonstração.</td></tr></tbody></table></div></section></>}
+  {aba==="diagnostico"&&
+    <section className="painel">
+      <BlocoTitulo
+        superior="QUALIDADE E INTEGRIDADE"
+        titulo="Diagnóstico do sistema"
+        descricao="Área reservada ao acompanhamento técnico do programa."
+      />
+      <h3>Funcionalidade em homologação</h3>
+      <p>Esta área será utilizada para acompanhar a integridade dos dados, o processamento das importações e as inconsistências operacionais.</p>
+      <p role="status">
+        O monitoramento operacional ainda não está conectado.
+        Nenhum indicador demonstrativo representa o estado real dos serviços.
+      </p>
+      <p className="nota-rodape">
+        Nenhuma operação de gravação está habilitada nesta área.
+      </p>
+    </section>
+  }
  </main>;
 }
