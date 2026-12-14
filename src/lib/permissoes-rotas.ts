@@ -1,7 +1,7 @@
 /**
  * Mapeamento central das páginas corporativas.
  *
- * Cada rota exige a permissão Visualizar correspondente
+ * Cada rota exige a permissão operacional correspondente
  * à aba Usuários e Acessos.
  *
  * Não consulta o banco nem concede acesso.
@@ -23,6 +23,8 @@ export const PERMISSOES_ROTAS = {
   "/configuracoes": "Configurações:Visualizar",
   "/usuarios": "Configurações:Visualizar",
   "/diagnostico": "Configurações:Visualizar",
+  "/ajustes-notas": "Ranking e relatórios:Editar",
+  "/motorista": "Configurações:Visualizar",
 } as const;
 
 export type RotaCorporativa =

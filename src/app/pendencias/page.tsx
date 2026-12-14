@@ -19,7 +19,7 @@ const PALETA: Record<Exclude<TipoPendencia, "">, string> = {
 };
 const compararTexto = (a: string, b: string) => a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" });
 
-export default function Pendencias() {
+function PendenciasDemo() {
   const [mes, setMes] = useState(3);
   const [tipo, setTipo] = useState<TipoPendencia>("");
   const [categoria, setCategoria] = useState("");
@@ -192,4 +192,32 @@ export default function Pendencias() {
       <button type="button" className="cp-btn cp-btn-fechar" onClick={() => setDetalhe(null)}>Fechar</button>
     </div></div>}
   </main>;
+}
+
+
+export default function Pendencias() {
+  if (
+    process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED
+      === "true"
+  ) {
+    return (
+      <main>
+        <section className="painel">
+          <header>
+            <p>PROGRAMA EXCELÊNCIA 5 ESTRELAS 2027</p>
+            <h1>Pendências</h1>
+          </header>
+          <h2>Funcionalidade em homologação</h2>
+          <p>A consulta operacional das pendências ainda está em fase de integração.</p>
+          <p role="status">Nenhum registro fictício é apresentado nesta área.</p>
+          <p>
+            Nenhuma operação de gravação está habilitada
+            nesta página.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  return <PendenciasDemo />;
 }

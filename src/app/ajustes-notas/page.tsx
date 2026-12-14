@@ -25,7 +25,7 @@ const registros:Registro[] = pessoas.flatMap(p =>
 
 const dataHoje = "11/11/2026";
 
-export default function AjustesNotas() {
+function AjustesNotasDemo() {
   const [busca,setBusca]=useState("");
   const [filial,setFilial]=useState("");
   const [mes,setMes]=useState("9");
@@ -73,4 +73,43 @@ export default function AjustesNotas() {
       aoConcluir={()=>{setSelecionado(null);setMensagem("Pré-visualização concluída. Nenhum ajuste foi enviado ou salvo. A efetivação dependerá de autenticação e integração segura.");}}/>}
     {mensagem&&<p role="status" className="bloco-info">{mensagem}</p>}
   </main>;
+}
+
+
+export default function AjustesNotas() {
+  if (
+    process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED
+      === "true"
+  ) {
+    return (
+      <main className="ajustes-admin">
+        <Cabecalho
+          tag="ADMINISTRAÇÃO / AVALIAÇÕES"
+          titulo="Ajustes administrativos de notas"
+          descricao="Área destinada à revisão e correção das avaliações."
+        />
+        <section className="painel">
+          <BlocoTitulo
+            superior="INTEGRAÇÃO OPERACIONAL"
+            titulo="Funcionalidade em homologação"
+            descricao="A consulta e a correção de notas reais ainda não estão disponíveis."
+          />
+          <div className="ajustes-alerta" role="status">
+            <strong>Gravações temporariamente bloqueadas.</strong>
+            <p>
+              Os ajustes serão disponibilizados após a
+              validação da integração, das permissões
+              individuais e dos registros de auditoria.
+            </p>
+            <p>
+              Nenhuma avaliação fictícia está sendo apresentada.
+              As notas e os rankings permanecem inalterados.
+            </p>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return <AjustesNotasDemo />;
 }
