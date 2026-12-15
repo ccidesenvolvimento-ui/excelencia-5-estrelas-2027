@@ -50,6 +50,14 @@ function habilitado() {
 }
 
 
+function edicaoHabilitada() {
+  return (
+    habilitado() &&
+    process.env.EXCELENCIA_USUARIOS_EDICAO_ENABLED === "true" &&
+    Boolean(process.env.EXCELENCIA_USUARIOS_PG_PASSWORD)
+  );
+}
+
 function criacaoHabilitada() {
   return (
     process.env.EXCELENCIA_USUARIOS_CRIACAO_ENABLED === "true" &&
@@ -232,6 +240,11 @@ export async function GET(request: NextRequest) {
       permissoesDisponiveis: PERMISSOES.filter(
       p => contexto.permissoes.includes(p)
     ),
+      podeEditar:
+        contexto.permissoes.includes(
+          "Configurações:Editar"
+        ) && edicaoHabilitada(),
+
       podeCriar:
         contexto.permissoes.includes(
           "Configurações:Editar"
@@ -370,6 +383,215 @@ export async function POST(request: NextRequest) {
 
     return respostaAuthPiloto(
       { erro: "Serviço administrativo indisponível." },
+      503
+    );
+
+  }
+
+}
+
+
+export async function PATCH(request: NextRequest) {
+
+  if (!habilitado() || !origemPilotoValida(request)) {
+
+    return respostaAuthPiloto(
+      { erro: "Operação não autorizada." },
+      403
+    );
+
+  }
+
+  try {
+
+    const contexto = await contextoAdmin(request, true);
+
+    if (!contexto) {
+
+      return respostaAuthPiloto(
+        { erro: "Acesso administrativo necessário." },
+        403
+      );
+
+    }
+
+    if (!edicaoHabilitada()) {
+
+      return respostaAuthPiloto(
+        { erro: "Edição de usuários indisponível." },
+        503
+      );
+
+    }
+
+    const tipo = request.headers.get("content-type")
+      ?.split(";")[0].trim().toLowerCase();
+
+    if (tipo !== "application/json") {
+
+      return respostaAuthPiloto(
+        { erro: "Formato inválido." },
+        400
+      );
+
+    }
+
+    const leitor = request.body?.getReader();
+
+    if (!leitor) {
+
+      return respostaAuthPiloto(
+        { erro: "Dados de edição ausentes." },
+        400
+      );
+
+    }
+
+    const partes: Uint8Array[] = [];
+    let total = 0;
+    let entrada: unknown;
+
+    try {
+
+      while (true) {
+
+        const parte = await leitor.read();
+
+        if (parte.done) break;
+
+        total += parte.value.byteLength;
+
+        if (total > 32768) {
+
+          await leitor.cancel();
+
+          return respostaAuthPiloto(
+            { erro: "Dados de edição excedem o limite." },
+            413
+          );
+
+        }
+
+        partes.push(parte.value);
+
+      }
+
+      entrada = JSON.parse(
+        Buffer.concat(partes).toString("utf8")
+      );
+
+    } catch {
+
+      return respostaAuthPiloto(
+        { erro: "Dados de edição inválidos." },
+        400
+      );
+
+    } finally {
+
+      leitor.releaseLock();
+
+    }
+
+    const { validarEdicao } = require(
+      "../../../../../scripts/usuarios/validar-edicao-usuario.cjs"
+    );
+
+    const dados = validarEdicao(entrada);
+
+    if (!dados) {
+
+      return respostaAuthPiloto(
+        { erro: "Dados de edição inválidos." },
+        400
+      );
+
+    }
+
+    if (dados.usuarioId === contexto.usuarioId.toLowerCase()) {
+
+      return respostaAuthPiloto(
+        { erro: "Autoedição administrativa não autorizada." },
+        403
+      );
+
+    }
+
+    const gateway = require(
+      "../../../../../scripts/usuarios/gateway-usuarios-piloto.cjs"
+    );
+
+    // Revalida a sessao imediatamente antes da escrita.
+    const contextoAtual = await contextoAdmin(request, true);
+
+    if (
+      !contextoAtual ||
+      contextoAtual.usuarioId !== contexto.usuarioId
+    ) {
+
+      return respostaAuthPiloto(
+        { erro: "Autorização administrativa revogada." },
+        403
+      );
+
+    }
+
+    const resultado = await gateway.editarUsuario(
+      contextoAtual,
+      dados
+    );
+
+    return respostaAuthPiloto(resultado, 200);
+
+  } catch (falha) {
+
+    const codigo = (falha as { code?: string }).code;
+
+    if (codigo === "PG_EDICAO_CONFLITO") {
+
+      return respostaAuthPiloto(
+        {
+          erro: "O usuário foi alterado. Atualize a listagem antes de editar novamente."
+        },
+        409
+      );
+
+    }
+
+    if (
+      codigo === "PG_NAO_AUTORIZADO" ||
+      codigo === "ADMINISTRACAO_NAO_AUTORIZADA"
+    ) {
+
+      return respostaAuthPiloto(
+        { erro: "Edição não autorizada." },
+        403
+      );
+
+    }
+
+    if (codigo === "PG_CADASTRO_INVALIDO") {
+
+      return respostaAuthPiloto(
+        { erro: "Dados de edição inválidos." },
+        400
+      );
+
+    }
+
+    if (codigo === "PG_RESULTADO_INCERTO") {
+
+      return respostaAuthPiloto(
+        {
+          erro: "Resultado não confirmado. Consulte o usuário antes de repetir a edição."
+        },
+        503
+      );
+
+    }
+
+    return respostaAuthPiloto(
+      { erro: "Edição de usuário indisponível." },
       503
     );
 

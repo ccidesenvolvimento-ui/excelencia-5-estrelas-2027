@@ -3,6 +3,11 @@
 const { Client } = require("pg");
 const net = require("node:net");
 
+const {
+  validarEdicao,
+  validarRetornoEdicao
+} = require("./validar-edicao-usuario.cjs");
+
 const PAPEL = "excelencia_usuarios_gateway_piloto";
 const LOGIN = "excelencia_usuarios_login_piloto";
 
@@ -77,7 +82,7 @@ async function executar(
     operacao !== "consultar"
   );
 
-  if (!["consultar", "reservar", "registrar", "concluir"].includes(operacao)) {
+  if (!["consultar", "reservar", "registrar", "concluir", "editar"].includes(operacao)) {
     throw falha("OPERACAO_INVALIDA");
   }
 
@@ -185,6 +190,25 @@ async function executar(
 
 
     const consultas = {
+
+      editar: {
+        sql: `SELECT excelencia_usuarios_privado_piloto
+          .editar_usuario(
+            $1::uuid,
+            $2::text,
+            $3::uuid[],
+            $4::text[],
+            $5::jsonb
+          ) AS resultado`,
+        parametros: [
+          entrada.usuarioId,
+          entrada.nome,
+          entrada.filiais,
+          entrada.permissoes,
+          JSON.stringify(entrada.estadoEsperado)
+        ]
+      },
+
       reservar: {
         sql: `SELECT excelencia_usuarios_privado_piloto
           .reservar_cadastro(
@@ -224,8 +248,13 @@ async function executar(
     );
 
     if (
-      resultado.rows[0]?.resultado !==
-        consulta.esperado
+      operacao === "editar"
+        ? !validarRetornoEdicao(
+            resultado.rows[0]?.resultado,
+            entrada
+          )
+        : resultado.rows[0]?.resultado !==
+            consulta.esperado
     ) {
       throw falha("RESULTADO_INCONSISTENTE");
     }
@@ -252,6 +281,10 @@ async function executar(
 
     if (confirmando) {
       throw falha("PG_RESULTADO_INCERTO");
+    }
+
+    if (e.code === "40001") {
+      throw falha("PG_EDICAO_CONFLITO");
     }
 
     if (e.code === "42501") {
@@ -313,7 +346,35 @@ function concluirCadastro(
   );
 }
 
+function editarUsuario(
+  contexto, entrada, env = process.env
+) {
+
+  validarAmbiente(env);
+
+  validarAdministrador(contexto, true);
+
+  if (env.EXCELENCIA_USUARIOS_EDICAO_ENABLED !== "true") {
+    throw falha("EDICAO_DESABILITADA");
+  }
+
+  const dados = validarEdicao(entrada);
+
+  if (!dados) {
+    throw falha("PG_CADASTRO_INVALIDO");
+  }
+
+  if (dados.usuarioId === contexto.usuarioId.toLowerCase()) {
+    throw falha("ADMINISTRACAO_NAO_AUTORIZADA");
+  }
+
+  return executar(
+    contexto, "editar", dados, env
+  );
+}
+
 module.exports = {
+  editarUsuario,
   validarAmbiente,
   validarAdministrador,
   consultarUsuarios,

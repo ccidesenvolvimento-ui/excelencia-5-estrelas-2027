@@ -327,7 +327,14 @@ async function proxyPiloto(request: NextRequest) {
     process.env.EXCELENCIA_USUARIOS_HTTP_ENABLED === "true" &&
     process.env.EXCELENCIA_USUARIOS_PG_ENABLED === "true" &&
     caminho === "/api/administracao/usuarios" &&
-    (metodo === "GET" || metodo === "POST");
+    (
+      metodo === "GET" ||
+      metodo === "POST" ||
+      (
+        metodo === "PATCH" &&
+        process.env.EXCELENCIA_USUARIOS_EDICAO_ENABLED === "true"
+      )
+    );
 
   if (
     rotaUsuariosPermitida ||
