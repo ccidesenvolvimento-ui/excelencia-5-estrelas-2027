@@ -18,9 +18,10 @@ export default function Entrada() {
           <EstrelaInstitucional />
         </section>
         <section className={styles.access} aria-labelledby="titulo-acessos">
-          <div className={styles.accessHeading}><h2 id="titulo-acessos">Sua jornada começa aqui.</h2><span>ACESSO CORPORATIVO</span></div>
+          <div className={styles.accessHeading}><h2 id="titulo-acessos">Sua jornada começa aqui.</h2><span>ESCOLHA SUA ÁREA DE ACESSO</span></div>
           <div className={styles.cards}>
             <CardAcesso />
+            <CardAcesso motorista />
           </div>
         </section>
       </main>

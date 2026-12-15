@@ -237,45 +237,8 @@ function PortalMotoristaDemo(){
 
 
 export default function PortalMotorista() {
-  if (
-    process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED
-      === "true"
-  ) {
-    return (
-      <main className={styles.portal}>
-        <div className={styles.container}>
-          <section className={styles.boasVindas}>
-            <div className={styles.brilhoEstrela} aria-hidden="true">
-              <img src={`${base}/estrela-oficial-5-estrelas.png`} alt="" />
-            </div>
-            <span className={styles.sobretitulo}>
-              PROGRAMA EXCELÊNCIA 5 ESTRELAS 2027
-            </span>
-            <h1>Portal do motorista</h1>
-            <p>
-              A consulta individual das avaliações
-              está em fase de integração.
-            </p>
-          </section>
-          <section className={styles.painelEntrada}>
-            <h2>Funcionalidade em homologação</h2>
-            <p role="status">
-              O acesso às notas individuais será disponibilizado
-              após a validação da identidade dos motoristas
-              e da proteção dos dados pessoais.
-            </p>
-            <p>
-              Nenhuma consulta por matrícula está habilitada
-              neste ambiente.
-            </p>
-            <Link href="/visao-geral">
-              Retornar ao sistema
-            </Link>
-          </section>
-        </div>
-      </main>
-    );
-  }
-
+  // Portal demonstrativo: somente dados ficticios.
+  // Matricula isolada nao autentica a identidade do motorista.
+  // A integracao de notas reais exige acesso protegido.
   return <PortalMotoristaDemo />;
 }

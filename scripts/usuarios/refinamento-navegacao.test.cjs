@@ -59,15 +59,15 @@ test("Permissoes individuais continuam obrigatorias", () => {
 
 });
 
-test("Entrada nao anuncia mais portal do motorista", () => {
+test("Entrada preserva o portal independente do motorista", () => {
 
   assert.ok(
-    !ler("src/app/page.tsx")
+    ler("src/app/page.tsx")
       .includes("<CardAcesso motorista")
   );
 
   assert.ok(
-    !ler("src/app/login/page.tsx")
+    ler("src/app/login/page.tsx")
       .includes('href="/motorista"')
   );
 
@@ -162,33 +162,86 @@ assert.ok(inicio >= 0 && fim > inicio);
 
 const trecho = proxy.slice(inicio, fim);
 
-function testarBloqueio(caminho) {
+function testarBloqueio(caminho, metodo = "GET") {
 
   return vm.runInNewContext(
     "(function(){" + trecho + "})()",
     {
       caminho,
+      metodo,
       request: {},
-      acessoCorporativoNegado: () => 403
+      acessoCorporativoNegado: () => 403,
+      NextResponse: {
+        next: () => ({
+          status: 200,
+          headers: new Map()
+        })
+      }
     }
   );
 
 }
 
-for (const rota of [
-
+const recursosMotorista = [
   "/motorista",
-  "/motorista/",
   "/motorista/sw.js",
   "/motorista/manifest.webmanifest",
   "/motorista/pwa-192.png",
+  "/motorista/pwa-512.png",
+  "/motorista/pwa-maskable-512.png"
+];
+
+for (const rota of recursosMotorista) {
+
+  for (const metodo of ["GET", "HEAD"]) {
+
+    test("Portal permitido: " + metodo + " " + rota, () => {
+
+      const resposta = testarBloqueio(rota, metodo);
+
+      assert.equal(resposta.status, 200);
+
+      assert.equal(
+        resposta.headers.get("Cache-Control"),
+        "private, no-store"
+      );
+
+    });
+
+  }
+
+  for (const metodo of [
+    "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
+  ]) {
+
+    test("Metodo bloqueado: " + metodo + " " + rota, () => {
+
+      assert.equal(
+        testarBloqueio(rota, metodo),
+        403
+      );
+
+    });
+
+  }
+
+}
+
+for (const rota of [
+  "/motorista/",
+  "/motorista/administracao",
+  "/motorista/dados",
+  "/motorista/api",
+  "/motorista/api/notas",
+  "/motorista/perfil",
+  "/motorista/recurso-inexistente",
+  "/motorista/sw.js/invalido",
   "/diagnostico",
   "/diagnostico/",
   "/diagnostico/testes"
-
 ]) {
 
-  test("Rota retirada bloqueada: " + rota, () => {
+  test("Recurso nao autorizado: " + rota, () => {
 
     assert.equal(
       testarBloqueio(rota),
@@ -198,6 +251,28 @@ for (const rota of [
   });
 
 }
+
+test("Validacao do ambiente precede a liberacao do portal", () => {
+
+  const inicioPiloto = proxy.indexOf(
+    "async function proxyPiloto"
+  );
+
+  const validacao = proxy.indexOf(
+    "if (!ambienteHttpAuthPilotoValido())",
+    inicioPiloto
+  );
+
+  const portal = proxy.indexOf(
+    "const recursosPortalMotorista",
+    inicioPiloto
+  );
+
+  assert.ok(inicioPiloto >= 0);
+  assert.ok(validacao > inicioPiloto);
+  assert.ok(portal > validacao);
+
+});
 
 for (const rota of [
 
@@ -223,5 +298,62 @@ for (const rota of [
     );
 
   });
+
+}
+
+const inicioSeletor = proxy.indexOf(
+  "  const compilacaoPiloto =",
+  proxy.indexOf("export async function proxy(")
+);
+
+const fimSeletor = proxy.indexOf(
+  "  // A versão demonstrativa",
+  inicioSeletor
+);
+
+assert.ok(inicioSeletor >= 0);
+assert.ok(fimSeletor > inicioSeletor);
+
+const trechoSeletor = proxy.slice(
+  inicioSeletor,
+  fimSeletor
+);
+
+function selecionarFluxo(flag, selecionado) {
+
+  return vm.runInNewContext(
+    "(function(){" +
+    trechoSeletor +
+    'return "alternativo";})()',
+    {
+      process: {
+        env: {
+          NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED: flag
+        }
+      },
+      request: {},
+      ambienteAuthPilotoSelecionado: () => selecionado,
+      proxyPiloto: () => "piloto"
+    }
+  );
+
+}
+
+for (const [flag, selecionado, esperado] of [
+  ["true", true, "piloto"],
+  ["true", false, "piloto"],
+  ["false", true, "piloto"],
+  ["false", false, "alternativo"],
+  [undefined, false, "alternativo"],
+  [undefined, true, "piloto"]
+]) {
+
+  test(
+    "Seletor protegido: " + flag + "/" + selecionado,
+    () => assert.equal(
+      selecionarFluxo(flag, selecionado),
+      esperado
+    )
+  );
 
 }

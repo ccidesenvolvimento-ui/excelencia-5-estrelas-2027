@@ -57,6 +57,45 @@ teste('Service worker não armazena notas ou matrículas',()=>{
 teste('A rota não exibe o menu administrativo',()=>{
  const nav=fs.readFileSync(path.join(raiz,'src/components/Navegacao.tsx'),'utf8');
  assert.match(nav,/caminho === "\/motorista"/);
- assert.match(nav,/Portal do motorista/);
+ assert.doesNotMatch(nav,/url:\s*"\/motorista"/);
+ assert.match(nav,/caminho === "\/motorista"[\s\S]*?return <>\{children\}<\/>/);
 });
+
+teste('Portal utiliza exclusivamente a consulta demonstrativa',()=>{
+ const pagina=fs.readFileSync(path.join(raiz,'src/app/motorista/page.tsx'),'utf8');
+ const consulta=fs.readFileSync(path.join(raiz,'src/lib/consulta-motorista.ts'),'utf8');
+ assert.match(pagina,/AMBIENTE DE DEMONSTRAÇÃO · NOTAS FICTÍCIAS/);
+ assert.match(pagina,/from "@\/lib\/dados-demo"/);
+ assert.match(consulta,/from "\.\/dados-demo"/);
+ assert.doesNotMatch(consulta,/fetch\s*\(|supabase|\/api\//i);
+ assert.doesNotMatch(pagina,/fetch\s*\(|supabase|\/api\//i);
+});
+
+teste('Portal demonstrativo disponivel no piloto',()=>{
+ const pagina=fs.readFileSync(path.join(raiz,'src/app/motorista/page.tsx'),'utf8');
+ assert.match(pagina,/export default function PortalMotorista\(\)\s*\{[\s\S]*?return <PortalMotoristaDemo \/>;/);
+});
+
+teste('Pagina inicial oferece os dois acessos',()=>{
+ const entrada=fs.readFileSync(path.join(raiz,'src/app/page.tsx'),'utf8');
+ assert.match(entrada,/<CardAcesso\s*\/>/);
+ assert.match(entrada,/<CardAcesso motorista\s*\/>/);
+});
+
+teste('Login corporativo preserva acesso ao motorista',()=>{
+ const login=fs.readFileSync(path.join(raiz,'src/app/login/page.tsx'),'utf8');
+ assert.match(login,/<\/>\}\s*<p className=\{styles\.driverLink\}>[\s\S]*?href="\/motorista"/);
+});
+
+teste('Recursos PWA originais preservados',()=>{
+ for(const nome of [
+  'pwa-192.png',
+  'pwa-512.png',
+  'pwa-maskable-512.png',
+  'sw.js'
+ ]){
+  assert.ok(fs.statSync(path.join(raiz,'public/motorista',nome)).size>0);
+ }
+});
+
 console.log(`\n${passou}/${passou} verificações do portal aprovadas`);

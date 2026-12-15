@@ -142,14 +142,46 @@ async function proxyPiloto(request: NextRequest) {
     );
   }
 
-  // Modulos retirados da navegacao operacional.
-  // Bloquear tambem subrotas e recursos do antigo portal.
   const caminhoNormalizado =
     caminho.replace(/[/]+$/, "") || "/";
 
+  // Portal demonstrativo: acesso exclusivamente
+  // de leitura e somente aos recursos conhecidos.
+  const recursosPortalMotorista = new Set([
+    "/motorista",
+    "/motorista/sw.js",
+    "/motorista/manifest.webmanifest",
+    "/motorista/pwa-192.png",
+    "/motorista/pwa-512.png",
+    "/motorista/pwa-maskable-512.png",
+  ]);
+
   if (
     caminhoNormalizado === "/motorista" ||
-    caminhoNormalizado.startsWith("/motorista/") ||
+    caminhoNormalizado.startsWith("/motorista/")
+  ) {
+    if (
+      recursosPortalMotorista.has(caminho) &&
+      (metodo === "GET" || metodo === "HEAD")
+    ) {
+      const resposta = NextResponse.next({ request });
+
+      resposta.headers.set(
+        "Cache-Control",
+        "private, no-store"
+      );
+
+      return resposta;
+    }
+
+    return acessoCorporativoNegado(
+      request,
+      "Recurso do portal não autorizado."
+    );
+  }
+
+  // O diagnostico antigo permanece descontinuado.
+  if (
     caminhoNormalizado === "/diagnostico" ||
     caminhoNormalizado.startsWith("/diagnostico/")
   ) {
@@ -474,9 +506,16 @@ async function proxyPiloto(request: NextRequest) {
 
 export async function proxy(request: NextRequest) {
 
-  // Selecionar o piloto antes de qualquer fallback
-  // ou verificacao do modo demonstrativo.
-  if (ambienteAuthPilotoSelecionado()) {
+  // Uma compilacao destinada ao piloto deve permanecer
+  // no fluxo protegido mesmo com configuracao invalida.
+  // proxyPiloto valida o ambiente antes de liberar rotas.
+  const compilacaoPiloto =
+    process.env.NEXT_PUBLIC_EXCELENCIA_LOGIN_PILOTO_ENABLED === "true";
+
+  if (
+    compilacaoPiloto ||
+    ambienteAuthPilotoSelecionado()
+  ) {
     return proxyPiloto(request);
   }
 

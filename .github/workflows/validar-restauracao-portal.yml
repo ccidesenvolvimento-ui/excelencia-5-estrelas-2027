@@ -1,0 +1,41 @@
+name: Validar restauracao do Portal do Motorista
+
+on:
+  push:
+    branches:
+      - feat/restauracao-portal-motorista-20261214
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Validar Portal do Motorista
+        run: node scripts/testar-portal-motorista.cjs
+
+      - name: Validar navegacao e autorizacao
+        run: |
+          node --test \
+            scripts/usuarios/mapeamento-rotas-piloto.test.cjs \
+            scripts/usuarios/refinamento-navegacao.test.cjs \
+            scripts/usuarios/redirecionamento-login-piloto.test.cjs
+
+      - name: Validar TypeScript
+        run: npx --no-install tsc --noEmit --incremental false
