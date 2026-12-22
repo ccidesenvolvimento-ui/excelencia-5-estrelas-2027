@@ -119,6 +119,13 @@ function montar(opcoes = {}) {
 
       }
 
+      if (sql.includes(".consultar_usuarios()")) {
+        return {rows:[{
+          dados:{usuarios:[],filiais:[]},
+          edicao_disponivel: opcoes.edicaoDisponivel
+        }]};
+      }
+
       if (sql.includes(".editar_usuario(")) {
 
         if (opcoes.codigo) {
@@ -453,4 +460,20 @@ test("Resposta inesperada do COMMIT exige conciliacao", async () => {
     erro => erro.code === "PG_RESULTADO_INCERTO"
   );
 
+});
+
+for (const [nome, valor, esperado] of [
+  ["EXECUTE presente", true, true],
+  ["EXECUTE ausente", false, false],
+  ["indicador ausente", undefined, false]
+]) test("Consulta: " + nome, async () => {
+  const m=montar({edicaoDisponivel:valor});
+  const r=await m.gateway.consultarUsuarios(contexto(), ambiente());
+  assert.equal(r.edicaoDisponivel,esperado);
+  const c=m.chamadas.find(x=>x.sql.includes(".consultar_usuarios()"));
+  assert.ok(c.sql.includes("has_function_privilege"));
+  assert.ok(c.sql.includes("to_regprocedure"));
+  assert.ok(encontrou(m,"BEGIN READ ONLY"));
+  assert.ok(encontrou(m,"ROLLBACK"));
+  assert.equal(encontrou(m,"COMMIT"),false);
 });

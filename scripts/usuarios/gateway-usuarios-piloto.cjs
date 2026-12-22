@@ -167,7 +167,13 @@ async function executar(
       const resultado = await client.query(`
         SELECT
           excelencia_usuarios_privado_piloto
-            .consultar_usuarios() AS dados
+            .consultar_usuarios() AS dados,
+          COALESCE(pg_catalog.has_function_privilege(
+            current_user,
+            pg_catalog.to_regprocedure(
+              'excelencia_usuarios_privado_piloto.editar_usuario(uuid,text,uuid[],text[],jsonb)'
+            ), 'EXECUTE'
+          ), false) AS edicao_disponivel
       `);
 
       const dados = resultado.rows[0]?.dados;
@@ -184,7 +190,10 @@ async function executar(
 
       transacao = false;
 
-      return dados;
+      return {
+        ...dados,
+        edicaoDisponivel: resultado.rows[0]?.edicao_disponivel === true
+      };
 
     }
 

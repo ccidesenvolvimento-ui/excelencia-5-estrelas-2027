@@ -234,16 +234,23 @@ export async function GET(request: NextRequest) {
     const dados =
       await gateway.consultarUsuarios(contexto);
 
+    const { obterAutorizacoesEdicao } = require(
+      "../../../../../scripts/usuarios/autorizacao-edicao-usuario.cjs"
+    );
+    const autorizacoesEdicao = obterAutorizacoesEdicao(
+      contexto, dados, edicaoHabilitada()
+    );
+
     return respostaAuthPiloto({
       usuarios: dados.usuarios,
       filiais: dados.filiais,
       permissoesDisponiveis: PERMISSOES.filter(
       p => contexto.permissoes.includes(p)
     ),
-      podeEditar:
-        contexto.permissoes.includes(
-          "Configurações:Editar"
-        ) && edicaoHabilitada(),
+      // A interface usa exclusivamente a capacidade individual por alvo.
+      // O indicador global não concede autorização de edição.
+      podeEditar: autorizacoesEdicao.length > 0,
+      autorizacoesEdicao,
 
       podeCriar:
         contexto.permissoes.includes(

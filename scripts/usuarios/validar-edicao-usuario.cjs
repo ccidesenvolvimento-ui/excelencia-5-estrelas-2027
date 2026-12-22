@@ -202,6 +202,7 @@ function validarRetornoEdicao(retorno, entrada) {
 }
 
 module.exports = {
+  PERMISSOES,
   validarEdicao,
   validarRetornoEdicao
 };
