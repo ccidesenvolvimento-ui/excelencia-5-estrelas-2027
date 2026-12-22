@@ -72,7 +72,8 @@ async function executar(
   contexto,
   operacao,
   entrada,
-  env
+  env,
+  revalidarSessao
 ) {
 
   validarAmbiente(env);
@@ -99,6 +100,7 @@ async function executar(
     },
     connectionTimeoutMillis: 5000,
     statement_timeout: 10000,
+    ...(operacao === "editar" ? { idle_in_transaction_session_timeout: 30000 } : {}),
     query_timeout: 12000,
     application_name: "excelencia_usuarios_piloto"
   });
@@ -268,6 +270,13 @@ async function executar(
       throw falha("RESULTADO_INCONSISTENTE");
     }
 
+    // A transação ainda não está confirmada. Revalidar a mesma sessão
+    // remotamente após a função SQL e antes do COMMIT. Falha implica rollback
+    // de dados e auditoria. Não é uma transação distribuída com o Auth.
+    if (operacao === "editar" && (await revalidarSessao()) !== true) {
+      throw falha("42501");
+    }
+
     confirmando = true;
 
     const commit = await client.query("COMMIT");
@@ -356,7 +365,7 @@ function concluirCadastro(
 }
 
 function editarUsuario(
-  contexto, entrada, env = process.env
+  contexto, entrada, revalidarSessao, env = process.env
 ) {
 
   validarAmbiente(env);
@@ -377,8 +386,12 @@ function editarUsuario(
     throw falha("ADMINISTRACAO_NAO_AUTORIZADA");
   }
 
+  if (typeof revalidarSessao !== "function") {
+    throw falha("ADMINISTRACAO_NAO_AUTORIZADA");
+  }
+
   return executar(
-    contexto, "editar", dados, env
+    contexto, "editar", dados, env, revalidarSessao
   );
 }
 

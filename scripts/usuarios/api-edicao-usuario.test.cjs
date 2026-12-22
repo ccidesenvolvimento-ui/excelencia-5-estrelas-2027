@@ -93,8 +93,8 @@ function montar(opcoes = {}) {
       if (opcoes.semSessao) return null;
 
       if (
-        opcoes.revogado &&
-        chamadas.sessoes > 1
+        (opcoes.revogado && chamadas.sessoes > 1) ||
+        (opcoes.revogadoFinal && chamadas.sessoes > 2)
       ) return null;
 
       if (
@@ -137,7 +137,7 @@ function montar(opcoes = {}) {
               filiais: opcoes.filialInativa ? [] : [{id:FILIAL}]
             };
           },
-          async editarUsuario(c,d) {
+          async editarUsuario(c,d,revalidar) {
 
             chamadas.edicoes++;
 
@@ -150,6 +150,8 @@ function montar(opcoes = {}) {
                 { code: opcoes.codigo }
               );
             }
+
+            if (!(await revalidar())) throw Object.assign(new Error("Revogado"),{code:"PG_NAO_AUTORIZADO"});
 
             return {
               usuarioId: d.usuarioId,
@@ -203,7 +205,7 @@ test("PATCH autorizado retorna 200", async () => {
 
   assert.equal(r.status, 200);
   assert.equal(r.dados.alterado, true);
-  assert.equal(m.chamadas.sessoes, 2);
+  assert.equal(m.chamadas.sessoes, 3);
   assert.equal(m.chamadas.edicoes, 1);
 
 });
@@ -385,4 +387,12 @@ test("GET fornece somente capacidades individuais calculadas",async()=>{
   assert.equal(r.dados.autorizacoesEdicao.length,ativo?1:0);
   if(ativo)assert.equal(r.dados.autorizacoesEdicao[0].usuarioId,USUARIO);
  }
+});
+
+test("Revogação Auth após escrita SQL simulada impede sucesso", async () => {
+  const m=montar({revogadoFinal:true});
+  const r=await m.patch(requisicao());
+  assert.equal(r.status,403);
+  assert.equal(m.chamadas.sessoes,3);
+  assert.equal(m.chamadas.edicoes,1);
 });

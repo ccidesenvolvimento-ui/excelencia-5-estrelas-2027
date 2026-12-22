@@ -211,9 +211,9 @@ function montar(opcoes = {}) {
 }
 
 async function editar(m, c = contexto(),
-  d = entrada(), e = ambiente()) {
+  d = entrada(), e = ambiente(), revalidar = async () => true) {
 
-  return m.gateway.editarUsuario(c, d, e);
+  return m.gateway.editarUsuario(c, d, revalidar, e);
 
 }
 
@@ -476,4 +476,26 @@ for (const [nome, valor, esperado] of [
   assert.ok(encontrou(m,"BEGIN READ ONLY"));
   assert.ok(encontrou(m,"ROLLBACK"));
   assert.equal(encontrou(m,"COMMIT"),false);
+});
+
+test("Sessão revogada depois do SQL: rollback sem commit", async () => {
+  const m=montar();
+  await assert.rejects(()=>editar(m,contexto(),entrada(),ambiente(),async()=>{
+    assert.ok(m.chamadas.some(c=>c.sql.includes(".editar_usuario(")));
+    assert.equal(encontrou(m,"COMMIT"),false);
+    return false;
+  }),{code:"PG_NAO_AUTORIZADO"});
+  assert.ok(encontrou(m,"ROLLBACK"));
+  assert.equal(encontrou(m,"COMMIT"),false);
+});
+test("Falha Auth antes do commit: rollback", async () => {
+  const m=montar();
+  await assert.rejects(()=>editar(m,contexto(),entrada(),ambiente(),async()=>{throw Error("Auth indisponível")}),{code:"PG_OPERACAO_INDISPONIVEL"});
+  assert.ok(encontrou(m,"ROLLBACK"));
+  assert.equal(encontrou(m,"COMMIT"),false);
+});
+test("Gateway exige callback de verificação de sessão", async () => {
+  const m=montar();
+  await assert.rejects(async()=>m.gateway.editarUsuario(contexto(),entrada(),null,ambiente()),{code:"ADMINISTRACAO_NAO_AUTORIZADA"});
+  assert.equal(m.chamadas.length,0);
 });

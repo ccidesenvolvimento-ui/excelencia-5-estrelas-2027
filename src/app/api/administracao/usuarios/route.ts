@@ -559,7 +559,14 @@ export async function PATCH(request: NextRequest) {
 
     const resultado = await gateway.editarUsuario(
       contextoAtual,
-      dados
+      dados,
+      async () => {
+        const final = await contextoAdmin(request, true);
+        return Boolean(final &&
+          final.usuarioId === contextoAtual.usuarioId &&
+          dados.filiais.every((f: string) => final.filiais.includes(f)) &&
+          dados.permissoes.every((p: string) => final.permissoes.includes(p)));
+      }
     );
 
     return respostaAuthPiloto(resultado, 200);
