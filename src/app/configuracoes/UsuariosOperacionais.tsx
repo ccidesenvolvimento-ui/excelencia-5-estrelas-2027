@@ -3,6 +3,8 @@
 import {useEffect,useState,useRef,type FormEvent} from "react";
 import {BlocoTitulo} from "@/components/Elementos";
 import {filtrarUsuarios} from "./filtros-usuarios.mjs";
+import EditorUsuario from "./EditorUsuario";
+import {selecionarAutorizacao,enviarEdicaoUsuario} from "./edicao-usuario-ui.mjs";
 
 type Usuario = {
   id:string;
@@ -25,6 +27,7 @@ type Dados = {
   filiais:Filial[];
   permissoesDisponiveis:string[];
   podeCriar:boolean;
+  autorizacoesEdicao?:unknown;
 };
 
 const API = "/api/administracao/usuarios";
@@ -51,6 +54,7 @@ export default function UsuariosOperacionais(){
   const [filiais,setFiliais]=useState<string[]>([]);
   const [permissoes,setPermissoes]=useState<string[]>([]);
   const [selecionado,setSelecionado]=useState("");
+  const [editando,setEditando]=useState("");
   const [busca,setBusca]=useState("");
   const [situacao,setSituacao]=useState("todos");
   const [perfil,setPerfil]=useState("todos");
@@ -220,6 +224,21 @@ export default function UsuariosOperacionais(){
     busca,situacao,perfil,filial:filialFiltro
   });
   const usuario=usuariosFiltrados.find(u=>u.id===selecionado);
+  const alvo=dados?.usuarios.find(u=>u.id===editando);
+  const autorizacao=alvo?selecionarAutorizacao(alvo,dados?.autorizacoesEdicao):null;
+  const podeEditar=(u:Usuario)=>!!selecionarAutorizacao(u,dados?.autorizacoesEdicao)&&!carregando&&!enviando;
+  function abrirEditor(u:Usuario){
+    if(!podeEditar(u))return;
+    setSelecionado(u.id);
+    setEditando(u.id);
+    window.scrollTo({top:0,behavior:"smooth"});
+  }
+  function fecharEditor(){
+    setEditando("");
+    setDados(null);
+    setCarregando(true);
+    setRevisao(x=>x+1);
+  }
 
   function alternar(
     lista:string[],
@@ -228,6 +247,15 @@ export default function UsuariosOperacionais(){
     return lista.includes(valor)
       ?lista.filter(x=>x!==valor)
       :[...lista,valor];
+  }
+
+  if(editando){
+    if(!alvo||!autorizacao||!dados)return <section className="painel">
+      <p role="alert">Edição individual não autorizada. Atualize a listagem.</p>
+      <button type="button" className="botao botao-claro" onClick={fecharEditor}>Voltar à listagem</button>
+    </section>;
+    return <EditorUsuario usuario={alvo} filiais={dados.filiais}
+      autorizacao={autorizacao} onCancelar={fecharEditor} onConfirmar={enviarEdicaoUsuario}/>;
   }
 
   return <>
@@ -311,6 +339,7 @@ export default function UsuariosOperacionais(){
               <th>Perfil</th>
               <th>Filiais</th>
               <th>Situação</th>
+              <th>Ações</th>
             </tr></thead>
 
             <tbody>
@@ -329,11 +358,13 @@ export default function UsuariosOperacionais(){
                 <td>{u.administrador?"Administrador":"Usuário"}</td>
                 <td>{u.filiais.length}</td>
                 <td><span className={u.ativo?"texto-sucesso":"texto-alerta"} style={{fontWeight:600}}>{u.ativo?"● Ativo":"○ Inativo"}</span></td>
+                <td><button type="button" className="botao botao-claro" aria-label={"Editar "+u.nome}
+                  disabled={!podeEditar(u)} onClick={()=>abrirEditor(u)}>Editar</button></td>
 
               </tr>)}
 
               {usuariosFiltrados.length===0&&<tr>
-                <td colSpan={4}>{dados.usuarios.length===0?"Nenhum usuário no escopo.":"Nenhum usuário corresponde aos filtros."}</td>
+                <td colSpan={5}>{dados.usuarios.length===0?"Nenhum usuário no escopo.":"Nenhum usuário corresponde aos filtros."}</td>
               </tr>}
 
             </tbody>
@@ -348,6 +379,7 @@ export default function UsuariosOperacionais(){
             superior="DETALHES DO ACESSO"
             titulo={usuario.nome}
             descricao="Filiais e permissões cadastradas no banco."
+            acao={<button type="button" className="botao" disabled={!podeEditar(usuario)} onClick={()=>abrirEditor(usuario)}>Editar usuário</button>}
           />
           <p><strong>Filiais:</strong> {usuario.filiais.map(id=>dados.filiais.find(f=>f.id===id)?.nome??"Filial não disponível").join(", ")||"Nenhuma filial"}</p>
 
@@ -363,7 +395,7 @@ export default function UsuariosOperacionais(){
           </div>
 
           <p className="nota-rodape">
-            Edição de acessos ainda não habilitada.
+            {podeEditar(usuario)?"Edição individual autorizada.":"Edição individual indisponível para este usuário."}
           </p>
 
         </div>}

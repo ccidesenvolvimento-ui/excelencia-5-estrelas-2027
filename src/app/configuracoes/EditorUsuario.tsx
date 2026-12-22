@@ -1,6 +1,6 @@
 "use client";
 
-import {useState,type FormEvent} from "react";
+import {useState,useRef,type FormEvent} from "react";
 import {BlocoTitulo} from "@/components/Elementos";
 import {criarRascunho,montarEdicao,podePrepararEdicao} from "./edicao-usuario-ui.mjs";
 
@@ -13,7 +13,7 @@ type Props = {
   filiais:Filial[];
   autorizacao:Autorizacao|null;
   onCancelar:()=>void;
-  // O adaptador de integração só poderá ser fornecido após aprovação do contrato individual.
+  // Adaptador fornecido apenas com autorização individual emitida pelo servidor.
   onConfirmar?:(dados:Payload)=>Promise<"confirmado"|"conflito"|"incerto"|"recusado">;
 };
 
@@ -22,6 +22,7 @@ function Formulario({usuario,filiais,autorizacao,onCancelar,onConfirmar}:Props){
   const [rascunho,setRascunho]=useState(()=>criarRascunho(original));
   const [estado,setEstado]=useState<"pronto"|"enviando"|"confirmado"|"conflito"|"incerto"|"recusado">("pronto");
   const [revisar,setRevisar]=useState(false);
+  const envio=useRef(false);
   const payload=montarEdicao(original,rascunho,autorizacao);
   const alterado=rascunho.nome.trim()!==original.nome||
     JSON.stringify([...rascunho.filiais].sort())!==JSON.stringify([...original.filiais].sort())||
@@ -37,11 +38,13 @@ function Formulario({usuario,filiais,autorizacao,onCancelar,onConfirmar}:Props){
   }
   async function confirmar(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
-    if(!payload||!habilitado||!todasFiliaisConhecidas||!alterado||!onConfirmar)return;
+    if(!payload||!habilitado||!todasFiliaisConhecidas||!alterado||!onConfirmar||envio.current)return;
     if(!revisar){setRevisar(true);return;}
+    envio.current=true;
     setEstado("enviando");
     try {setEstado(await onConfirmar(payload));}
     catch {setEstado("incerto");}
+    finally {envio.current=false;}
   }
   return <section className="painel">
     <BlocoTitulo superior="GESTÃO DE ACESSOS" titulo="Editar usuário" descricao="Nome, filiais e permissões individuais."/>
@@ -67,7 +70,7 @@ function Formulario({usuario,filiais,autorizacao,onCancelar,onConfirmar}:Props){
       {habilitado&&!payload&&<p role="status" className="nota-rodape">Confira o nome, as filiais e as dependências entre permissões.</p>}
       {revisar&&estado==="pronto"&&<p role="status" className="bloco-info">Confirme as alterações para {original.nome}. Elas afetarão o acesso deste usuário.</p>}
       {estado==="enviando"&&<p role="status">Aguardando confirmação do servidor...</p>}
-      {estado==="confirmado"&&<p role="status">Alteração confirmada. Atualize a listagem.</p>}
+      {estado==="confirmado"&&<p role="status">Alteração confirmada. Feche para atualizar a listagem.</p>}
       {estado==="conflito"&&<p role="alert">O usuário foi alterado. Feche e atualize antes de tentar novamente.</p>}
       {estado==="incerto"&&<p role="alert">Resultado não confirmado. Consulte o cadastro antes de repetir.</p>}
       {estado==="recusado"&&<p role="alert">Edição recusada. Consulte novamente as autorizações.</p>}
@@ -79,7 +82,7 @@ function Formulario({usuario,filiais,autorizacao,onCancelar,onConfirmar}:Props){
   </section>;
 }
 
-// Isolado da interface operacional enquanto o contrato de autorização individual estiver pendente.
+// O formulário recebe exclusivamente a capacidade individual devolvida pelo servidor.
 export default function EditorUsuario(props:Props){
   return <Formulario key={props.usuario.id} {...props}/>;
 }

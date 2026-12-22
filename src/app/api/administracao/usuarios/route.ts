@@ -543,6 +543,20 @@ export async function PATCH(request: NextRequest) {
 
     }
 
+    const { autorizarEdicao } = require(
+      "../../../../../scripts/usuarios/autorizacao-edicao-usuario.cjs"
+    );
+
+    // Nunca aceita uma capacidade enviada pelo navegador. Consulta novamente
+    // o escopo efetivo; a função SQL revalida de forma transacional.
+    const escopoAtual = await gateway.consultarUsuarios(contextoAtual);
+    if (!autorizarEdicao(contextoAtual, escopoAtual, dados, edicaoHabilitada())) {
+      return respostaAuthPiloto(
+        { erro: "Edição individual não autorizada." },
+        403
+      );
+    }
+
     const resultado = await gateway.editarUsuario(
       contextoAtual,
       dados
