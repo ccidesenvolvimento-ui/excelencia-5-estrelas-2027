@@ -2,6 +2,9 @@
 
 import {useEffect,useState,useRef,type FormEvent} from "react";
 import {BlocoTitulo} from "@/components/Elementos";
+import {filtrarUsuarios} from "./filtros-usuarios.mjs";
+import EditorUsuario from "./EditorUsuario";
+import {selecionarAutorizacao,enviarEdicaoUsuario} from "./edicao-usuario-ui.mjs";
 
 type Usuario = {
   id:string;
@@ -24,6 +27,7 @@ type Dados = {
   filiais:Filial[];
   permissoesDisponiveis:string[];
   podeCriar:boolean;
+  autorizacoesEdicao?:unknown;
 };
 
 const API = "/api/administracao/usuarios";
@@ -50,6 +54,11 @@ export default function UsuariosOperacionais(){
   const [filiais,setFiliais]=useState<string[]>([]);
   const [permissoes,setPermissoes]=useState<string[]>([]);
   const [selecionado,setSelecionado]=useState("");
+  const [editando,setEditando]=useState("");
+  const [busca,setBusca]=useState("");
+  const [situacao,setSituacao]=useState("todos");
+  const [perfil,setPerfil]=useState("todos");
+  const [filialFiltro,setFilialFiltro]=useState("");
 
   const [enviando,setEnviando]=useState(false);
   const [mensagem,setMensagem]=useState("");
@@ -183,7 +192,8 @@ export default function UsuariosOperacionais(){
 
         if(!controller.signal.aborted){
           setDados(d);
-          setSelecionado(d.usuarios[0]?.id??"");
+          setSelecionado(anterior=>d.usuarios.some((u:Usuario)=>u.id===anterior)
+            ?anterior:d.usuarios[0]?.id??"");
         }
 
       }catch{
@@ -210,9 +220,25 @@ export default function UsuariosOperacionais(){
 
   },[revisao]);
 
-  const usuario=dados?.usuarios.find(
-    u=>u.id===selecionado
-  );
+  const usuariosFiltrados=filtrarUsuarios(dados?.usuarios??[],{
+    busca,situacao,perfil,filial:filialFiltro
+  });
+  const usuario=usuariosFiltrados.find(u=>u.id===selecionado);
+  const alvo=dados?.usuarios.find(u=>u.id===editando);
+  const autorizacao=alvo?selecionarAutorizacao(alvo,dados?.autorizacoesEdicao):null;
+  const podeEditar=(u:Usuario)=>!!selecionarAutorizacao(u,dados?.autorizacoesEdicao)&&!carregando&&!enviando;
+  function abrirEditor(u:Usuario){
+    if(!podeEditar(u))return;
+    setSelecionado(u.id);
+    setEditando(u.id);
+    window.scrollTo({top:0,behavior:"smooth"});
+  }
+  function fecharEditor(){
+    setEditando("");
+    setDados(null);
+    setCarregando(true);
+    setRevisao(x=>x+1);
+  }
 
   function alternar(
     lista:string[],
@@ -221,6 +247,15 @@ export default function UsuariosOperacionais(){
     return lista.includes(valor)
       ?lista.filter(x=>x!==valor)
       :[...lista,valor];
+  }
+
+  if(editando){
+    if(!alvo||!autorizacao||!dados)return <section className="painel">
+      <p role="alert">Edição individual não autorizada. Atualize a listagem.</p>
+      <button type="button" className="botao botao-claro" onClick={fecharEditor}>Voltar à listagem</button>
+    </section>;
+    return <EditorUsuario usuario={alvo} filiais={dados.filiais}
+      autorizacao={autorizacao} onCancelar={fecharEditor} onConfirmar={enviarEdicaoUsuario}/>;
   }
 
   return <>
@@ -268,6 +303,33 @@ export default function UsuariosOperacionais(){
 
       {dados&&<>
 
+        <div className="controles" role="group" aria-label="Filtros de usuários">
+          <div className="campo">
+            <label htmlFor="usuarios-busca">Pesquisar por nome</label>
+            <input id="usuarios-busca" type="search" value={busca} onChange={e=>setBusca(e.target.value)} placeholder="Nome do usuário"/>
+          </div>
+          <div className="campo">
+            <label htmlFor="usuarios-situacao">Situação</label>
+            <select id="usuarios-situacao" value={situacao} onChange={e=>setSituacao(e.target.value)}>
+              <option value="todos">Todas</option><option value="ativo">Ativos</option><option value="inativo">Inativos</option>
+            </select>
+          </div>
+          <div className="campo">
+            <label htmlFor="usuarios-perfil">Perfil</label>
+            <select id="usuarios-perfil" value={perfil} onChange={e=>setPerfil(e.target.value)}>
+              <option value="todos">Todos</option><option value="administrador">Administradores</option><option value="usuario">Usuários</option>
+            </select>
+          </div>
+          <div className="campo">
+            <label htmlFor="usuarios-filial">Filial</label>
+            <select id="usuarios-filial" value={filialFiltro} onChange={e=>setFilialFiltro(e.target.value)}>
+              <option value="">Todas</option>
+              {dados.filiais.map(f=><option key={f.id} value={f.id}>{f.codigo?`${f.codigo} · `:""}{f.nome}</option>)}
+            </select>
+          </div>
+          <button type="button" className="botao botao-claro" onClick={()=>{setBusca("");setSituacao("todos");setPerfil("todos");setFilialFiltro("");}}>Limpar filtros</button>
+        </div>
+        <p role="status" className="nota-rodape">{usuariosFiltrados.length} de {dados.usuarios.length} usuários exibidos.</p>
         <div className="tabela-scroll">
 
           <table className="tabela">
@@ -277,28 +339,32 @@ export default function UsuariosOperacionais(){
               <th>Perfil</th>
               <th>Filiais</th>
               <th>Situação</th>
+              <th>Ações</th>
             </tr></thead>
 
             <tbody>
 
-              {dados.usuarios.map(u=><tr key={u.id}>
+              {usuariosFiltrados.map(u=><tr key={u.id}>
 
                 <td>
                   <button
                     type="button"
                     className="botao botao-claro"
+                    aria-pressed={selecionado===u.id}
                     onClick={()=>setSelecionado(u.id)}
                   >{u.nome}</button>
                 </td>
 
                 <td>{u.administrador?"Administrador":"Usuário"}</td>
                 <td>{u.filiais.length}</td>
-                <td>{u.ativo?"Ativo":"Inativo"}</td>
+                <td><span className={u.ativo?"texto-sucesso":"texto-alerta"} style={{fontWeight:600}}>{u.ativo?"● Ativo":"○ Inativo"}</span></td>
+                <td><button type="button" className="botao botao-claro" aria-label={"Editar "+u.nome}
+                  disabled={!podeEditar(u)} onClick={()=>abrirEditor(u)}>Editar</button></td>
 
               </tr>)}
 
-              {dados.usuarios.length===0&&<tr>
-                <td colSpan={4}>Nenhum usuário no escopo.</td>
+              {usuariosFiltrados.length===0&&<tr>
+                <td colSpan={5}>{dados.usuarios.length===0?"Nenhum usuário no escopo.":"Nenhum usuário corresponde aos filtros."}</td>
               </tr>}
 
             </tbody>
@@ -312,8 +378,10 @@ export default function UsuariosOperacionais(){
           <BlocoTitulo
             superior="DETALHES DO ACESSO"
             titulo={usuario.nome}
-            descricao="Permissões cadastradas no banco."
+            descricao="Filiais e permissões cadastradas no banco."
+            acao={<button type="button" className="botao" disabled={!podeEditar(usuario)} onClick={()=>abrirEditor(usuario)}>Editar usuário</button>}
           />
+          <p><strong>Filiais:</strong> {usuario.filiais.map(id=>dados.filiais.find(f=>f.id===id)?.nome??"Filial não disponível").join(", ")||"Nenhuma filial"}</p>
 
           <div className="mod-grupo-checks">
 
@@ -327,7 +395,7 @@ export default function UsuariosOperacionais(){
           </div>
 
           <p className="nota-rodape">
-            Edição de acessos ainda não habilitada.
+            {podeEditar(usuario)?"Edição individual autorizada.":"Edição individual indisponível para este usuário."}
           </p>
 
         </div>}

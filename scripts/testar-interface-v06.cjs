@@ -16,7 +16,7 @@ const importacoes = read('src/app/importacoes/page.tsx');
 const pacote = JSON.parse(read('package.json'));
 
 const resultados = [
- ['Menu contém as sete áreas principais', ['/visao-geral','/ranking','/pendencias','/importacoes','/rh0034','/configuracoes','/diagnostico'].every(r => menu.includes(`url: "${r}"`))],
+ ['Menu contém as sete áreas atuais e diagnóstico em Configurações', ['/visao-geral','/ranking','/pendencias','/importacoes','/rh0034','/ajustes-notas','/configuracoes'].every(r => menu.includes(`url: "${r}"`)) && !menu.includes('url: "/diagnostico"') && config.includes('Diagnóstico do sistema') && config.includes('aba==="diagnostico"')],
  ['Painel não aparece no menu', !menu.includes('url: "/painel"')],
  ['Relatórios não aparecem como aba independente', !menu.includes('url: "/relatorios"')],
  ['Usuários não aparecem como aba independente', !menu.includes('url: "/usuarios"')],
@@ -74,10 +74,13 @@ const resultados = [
     usuarios.includes('setBloqueado(true)') &&
     usuarios.includes('Não repita antes da conferência administrativa')
  ],
- ['Permissões existentes permanecem somente para leitura',
+ ['Detalhes somente leitura; edição individual exige autorização do servidor',
     usuarios.includes('usuario.permissoes.map') &&
     usuarios.includes('checked readOnly disabled') &&
-    usuarios.includes('Edição de acessos ainda não habilitada.')
+    usuarios.includes('selecionarAutorizacao(u,dados?.autorizacoesEdicao)') &&
+    usuarios.includes('disabled={!podeEditar(u)}') &&
+    usuarios.includes('disabled={!podeEditar(usuario)}') &&
+    usuarios.includes('<EditorUsuario')
  ],
  ['Importações preservam os seis modelos', importacoes.includes('modelos.map')],
  ['Pendências exportam lista filtrada em XLSX',

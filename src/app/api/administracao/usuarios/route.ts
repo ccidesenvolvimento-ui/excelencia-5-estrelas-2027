@@ -234,16 +234,23 @@ export async function GET(request: NextRequest) {
     const dados =
       await gateway.consultarUsuarios(contexto);
 
+    const { obterAutorizacoesEdicao } = require(
+      "../../../../../scripts/usuarios/autorizacao-edicao-usuario.cjs"
+    );
+    const autorizacoesEdicao = obterAutorizacoesEdicao(
+      contexto, dados, edicaoHabilitada()
+    );
+
     return respostaAuthPiloto({
       usuarios: dados.usuarios,
       filiais: dados.filiais,
       permissoesDisponiveis: PERMISSOES.filter(
       p => contexto.permissoes.includes(p)
     ),
-      podeEditar:
-        contexto.permissoes.includes(
-          "Configurações:Editar"
-        ) && edicaoHabilitada(),
+      // A interface usa exclusivamente a capacidade individual por alvo.
+      // O indicador global não concede autorização de edição.
+      podeEditar: autorizacoesEdicao.length > 0,
+      autorizacoesEdicao,
 
       podeCriar:
         contexto.permissoes.includes(
@@ -536,9 +543,30 @@ export async function PATCH(request: NextRequest) {
 
     }
 
+    const { autorizarEdicao } = require(
+      "../../../../../scripts/usuarios/autorizacao-edicao-usuario.cjs"
+    );
+
+    // Nunca aceita uma capacidade enviada pelo navegador. Consulta novamente
+    // o escopo efetivo; a função SQL revalida de forma transacional.
+    const escopoAtual = await gateway.consultarUsuarios(contextoAtual);
+    if (!autorizarEdicao(contextoAtual, escopoAtual, dados, edicaoHabilitada())) {
+      return respostaAuthPiloto(
+        { erro: "Edição individual não autorizada." },
+        403
+      );
+    }
+
     const resultado = await gateway.editarUsuario(
       contextoAtual,
-      dados
+      dados,
+      async () => {
+        const final = await contextoAdmin(request, true);
+        return Boolean(final &&
+          final.usuarioId === contextoAtual.usuarioId &&
+          dados.filiais.every((f: string) => final.filiais.includes(f)) &&
+          dados.permissoes.every((p: string) => final.permissoes.includes(p)));
+      }
     );
 
     return respostaAuthPiloto(resultado, 200);
