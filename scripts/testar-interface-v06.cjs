@@ -74,10 +74,13 @@ const resultados = [
     usuarios.includes('setBloqueado(true)') &&
     usuarios.includes('Não repita antes da conferência administrativa')
  ],
- ['Permissões existentes permanecem somente para leitura',
+ ['Detalhes somente leitura; edição individual exige autorização do servidor',
     usuarios.includes('usuario.permissoes.map') &&
     usuarios.includes('checked readOnly disabled') &&
-    usuarios.includes('Edição de acessos ainda não habilitada.')
+    usuarios.includes('selecionarAutorizacao(u,dados?.autorizacoesEdicao)') &&
+    usuarios.includes('disabled={!podeEditar(u)}') &&
+    usuarios.includes('disabled={!podeEditar(usuario)}') &&
+    usuarios.includes('<EditorUsuario')
  ],
  ['Importações preservam os seis modelos', importacoes.includes('modelos.map')],
  ['Pendências exportam lista filtrada em XLSX',
